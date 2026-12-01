@@ -11,7 +11,13 @@ export function Dashboard() {
   return (
     <section className="police-page">
       <header>
-        <h1>Operations dashboard</h1>
+        <div>
+          <p className="eyebrow">Awareness into action</p>
+          <h1>Operations dashboard</h1>
+          <p className="text-muted-foreground mt-3">
+            A clear view of your venue. A coordinated response when it matters.
+          </p>
+        </div>
       </header>
       <div className="police-grid">
         <section className="glass">
