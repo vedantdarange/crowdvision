@@ -336,7 +336,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       {status !== 'connected' && (
         <div
           role="status"
-          className="sticky top-0 z-40 bg-amber-100 p-2 text-center text-amber-950"
+          className="sticky top-0 z-40 rounded-b-2xl border border-white/60 bg-accent/90 px-4 py-2 text-center text-sm font-medium text-accent-foreground shadow-sm backdrop-blur-xl dark:border-white/10"
         >
           {status === 'offline'
             ? 'Offline / data may be stale'
