@@ -97,8 +97,14 @@ function AuthForm({ creating = false }: { creating?: boolean }) {
   }
   const title = creating ? 'Create citizen account' : 'Sign in';
   return (
-    <section className="mx-auto my-8 max-w-md rounded-3xl border bg-card p-6 text-card-foreground">
-      <h1 className="mb-6 text-3xl font-semibold">{title}</h1>
+    <section className="auth-card mx-auto my-8 max-w-md rounded-3xl border bg-card p-6 text-card-foreground">
+      <p className="eyebrow">CrowdVision · Connected for safety</p>
+      <h1 className="mb-3 mt-5 text-3xl font-semibold">{title}</h1>
+      <p className="mb-7 text-muted-foreground">
+        {creating
+          ? 'A safer venue starts with people who care. Join your community.'
+          : 'Welcome back. Your workspace is ready when you are.'}
+      </p>
       <form noValidate onSubmit={handleSubmit(submit)} className="grid gap-4">
         {(['name', 'email', 'password'] as const)
           .filter((key) => creating || key !== 'name')

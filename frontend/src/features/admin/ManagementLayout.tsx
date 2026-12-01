@@ -13,7 +13,10 @@ export function ManagementPage({
   return (
     <section className="police-page min-w-0">
       <header>
-        <h1>{title}</h1>
+        <div>
+          <p className="eyebrow">Workspace management</p>
+          <h1>{title}</h1>
+        </div>
       </header>
       <SuspenseBoundary>{children}</SuspenseBoundary>
     </section>

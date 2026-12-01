@@ -1,7 +1,16 @@
 import { lazy, Suspense, useState, useEffect } from 'react';
 import { Link, useParams } from 'react-router';
 import { ErrorBoundary } from 'react-error-boundary';
-import { Info, TriangleAlert, OctagonAlert } from 'lucide-react';
+import {
+  Info,
+  TriangleAlert,
+  OctagonAlert,
+  MapPinned,
+  ShieldCheck,
+  Bell,
+  LifeBuoy,
+  NotebookPen,
+} from 'lucide-react';
 import type { PublicZoneState } from '@contract/types';
 import { LevelBadge } from '@/components/status/LevelBadge';
 import { TrendIcon } from '@/components/status/TrendIcon';
@@ -50,15 +59,60 @@ export function LiveMap() {
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .slice(0, 2);
   return (
-    <section className="space-y-4 p-4">
-      <header className="flex items-center justify-between">
-        <h1 className="text-3xl font-semibold">Live map</h1>
+    <section className="public-overview space-y-6">
+      <header className="frost-hero">
+        <div>
+          <p className="eyebrow">
+            <ShieldCheck size={16} aria-hidden /> A little awareness. A safer
+            day.
+          </p>
+          <h1>
+            More clarity.
+            <br />
+            <span>Every step of the way.</span>
+          </h1>
+          <p>
+            See the crowd before you join it. Explore live zones and find your
+            way with confidence.
+          </p>
+        </div>
         <ConnectionDot state={status} />
       </header>
-      <div aria-label="Map legend" className="flex flex-wrap gap-2">
-        {LEVELS.map((l) => (
-          <LevelBadge level={l} key={l} />
-        ))}
+      <div className="overview-stats" aria-label="Venue summary">
+        <div className="glass overview-stat">
+          <MapPinned aria-hidden />
+          <div>
+            <span>Monitored zones</span>
+            <strong>{zones.length}</strong>
+          </div>
+        </div>
+        <div className="glass overview-stat">
+          <ShieldCheck aria-hidden />
+          <div>
+            <span>Zones within safe limits</span>
+            <strong>
+              {zones.filter((zone) => zone.level === 'SAFE').length}
+            </strong>
+          </div>
+        </div>
+        <div className="glass overview-stat">
+          <Bell aria-hidden />
+          <div>
+            <span>Active advisories</span>
+            <strong>{advisories.length}</strong>
+          </div>
+        </div>
+      </div>
+      <div className="map-section-heading">
+        <div>
+          <p className="eyebrow">Your venue, at a glance</p>
+          <h2>Live map</h2>
+        </div>
+        <div aria-label="Map legend" className="flex flex-wrap gap-2">
+          {LEVELS.map((l) => (
+            <LevelBadge level={l} key={l} />
+          ))}
+        </div>
       </div>
       {latestAdvisories.length > 0 && (
         <div
@@ -98,7 +152,7 @@ export function LiveMap() {
           </ul>
         </div>
       )}
-      <div className="relative grid min-w-0 overflow-hidden rounded-2xl border bg-card lg:grid-cols-[1fr_21rem]">
+      <div className="venue-map-card relative grid min-w-0 overflow-hidden rounded-2xl border bg-card lg:grid-cols-[1fr_21rem]">
         <div className="relative isolate h-[60vh] min-w-0">
           <ErrorBoundary
             fallback={<p>Map unavailable. Browse the zone list.</p>}
@@ -139,6 +193,24 @@ export function LiveMap() {
             ))}
           </div>
         </div>
+      </div>
+      <div className="quick-actions">
+        <Link to="/report/crowd" className="glass quick-action">
+          <NotebookPen aria-hidden />
+          <div>
+            <h2>Be another pair of eyes.</h2>
+            <p>Share a crowd report with the response team.</p>
+          </div>
+          <span>Report a crowd</span>
+        </Link>
+        <Link to="/help" className="glass quick-action">
+          <LifeBuoy aria-hidden />
+          <div>
+            <h2>A helping hand, nearby.</h2>
+            <p>Find emergency contacts, medical points, and exits.</p>
+          </div>
+          <span>Help centre</span>
+        </Link>
       </div>
     </section>
   );
@@ -196,7 +268,11 @@ export function ZoneDetail() {
 export function Advisories() {
   return (
     <section className="space-y-4 p-4">
+      <p className="eyebrow">Stay a step ahead</p>
       <h1 className="text-3xl font-semibold">Advisories</h1>
+      <p className="text-muted-foreground">
+        The latest guidance from your venue response team.
+      </p>
       <Notices />
     </section>
   );
@@ -204,34 +280,44 @@ export function Advisories() {
 export function Help() {
   const { data } = useHelp();
   return (
-    <section className="space-y-4 p-4">
+    <section className="help-page space-y-4 p-4">
+      <p className="eyebrow">Support, close at hand</p>
       <h1 className="text-3xl font-semibold">Help</h1>
-      <h2>Emergency numbers</h2>
-      {data.emergency_numbers.map((n) => (
-        <a
-          className="flex min-h-11 items-center underline"
-          key={n.label}
-          href={'tel:' + n.number}
-        >
-          {n.label} · {n.number}
-        </a>
-      ))}
-      {(['medical_points', 'exits'] as const).map((k) => (
-        <section key={k}>
-          <h2>{k === 'exits' ? 'Exits' : 'Medical points'}</h2>
-          {data[k].length ? (
-            data[k].map((p) => (
-              <p key={p.name}>
-                {p.name} {p.note}
-              </p>
-            ))
-          ) : (
-            <p>None listed.</p>
-          )}
+      <p className="text-muted-foreground">
+        Know who to call and where to go when you need a hand.
+      </p>
+      <div className="help-grid">
+        <section className="glass help-panel">
+          <h2>Emergency numbers</h2>
+          {data.emergency_numbers.map((n) => (
+            <a
+              className="flex min-h-11 items-center underline"
+              key={n.label}
+              href={'tel:' + n.number}
+            >
+              {n.label} · {n.number}
+            </a>
+          ))}
         </section>
-      ))}
-      <h2>Privacy</h2>
-      <p>Photos and video are not stored.</p>
+        {(['medical_points', 'exits'] as const).map((k) => (
+          <section className="glass help-panel" key={k}>
+            <h2>{k === 'exits' ? 'Exits' : 'Medical points'}</h2>
+            {data[k].length ? (
+              data[k].map((p) => (
+                <p key={p.name}>
+                  {p.name} {p.note}
+                </p>
+              ))
+            ) : (
+              <p>None listed.</p>
+            )}
+          </section>
+        ))}
+        <section className="glass help-panel">
+          <h2>Privacy</h2>
+          <p>Photos and video are not stored.</p>
+        </section>
+      </div>
     </section>
   );
 }

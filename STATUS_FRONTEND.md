@@ -1,4 +1,14 @@
-# Frontend status — 28 November 2026
+# Frontend status — 1 December 2026
+
+## F9 — Frosted lavender redesign
+
+Completed on `fe/f9-frontend-redesign`: shared light/dark glass surfaces, lavender backgrounds, rounded navigation and controls, refreshed public overview, auth and help pages, and consistent operations/admin styling. The reconnecting/offline banner now matches the theme while preserving its status text and behavior. Mobile notifications sit above navigation. No dependency or API changes.
+
+Verification after the banner edit: `npm.cmd run format:check` and `npm.cmd run lint` passed; `npm.cmd test` passed all 235 tests in 24 files; `npm.cmd run build` passed TypeScript, client and service-worker builds. Tests emitted jsdom canvas/media notices; the build retained large-chunk and `inlineDynamicImports` deprecation warnings.
+
+Extended `node scripts/report-contrast.mjs` to include SOS and translucent reconnecting surfaces. All checked text pairs meet WCAG AA (4.5:1): light/dark SAFE 4.79/6.49, WARNING 6.84/6.29, CRITICAL and SOS badges 5.91/5.28. Reconnecting text has conservative minimum ratios of 8.35/7.67 across black/white backdrops at 90% opacity. SOS action buttons pass at 15.20/7.62 normally and at least 7.95/4.89 on hover. Earlier visual checks covered desktop/mobile public, auth and help layouts and dark mode; this verification is not a complete WCAG audit or real-backend integration test.
+
+Only expected frontend source, the existing contrast report, the homepage heading assertion, Vite theme metadata and this status note are included. Local configuration, generated files, backend and contract files are excluded. Not pushed.
 
 ## F8 — Hardening, accessibility, performance, and demo readiness (mock & preview complete; physical Flask/tunnel rehearsal pending human run)
 

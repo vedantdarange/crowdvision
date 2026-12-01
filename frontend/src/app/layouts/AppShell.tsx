@@ -59,6 +59,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import './shell.css';
 import '@/features/police/police.css';
+import './frost.css';
 import { ConnectionDot } from '@/components/status/ConnectionDot';
 import { useConnection } from '@/features/realtime/RealtimeProvider';
 import { toast } from 'sonner';
@@ -249,7 +250,7 @@ function Shell({ audience, children }: ShellProps) {
     </>
   );
   return (
-    <div className="cv-frame" data-compact={collapsed}>
+    <div className="cv-frame" data-compact={collapsed} data-audience={audience}>
       <a className="skip-link" href="#main">
         Skip to content
       </a>
@@ -389,11 +390,7 @@ function Shell({ audience, children }: ShellProps) {
 }
 export function AppShell({ audience, children }: ShellProps) {
   return (
-    <ThemeProvider
-      defaultTheme={
-        audience === 'admin' || audience === 'police' ? 'dark' : 'light'
-      }
-    >
+    <ThemeProvider defaultTheme="light">
       <Shell audience={audience}>{children}</Shell>
     </ThemeProvider>
   );

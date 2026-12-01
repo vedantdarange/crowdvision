@@ -179,7 +179,10 @@ it('explicit Log out on a protected route lands on / cleanly without setting ?ne
   );
 
   expect(
-    await screen.findByRole('heading', { name: 'Live map', level: 1 }),
+    await screen.findByRole('heading', {
+      name: /More clarity.*Every step of the way/,
+      level: 1,
+    }),
   ).toBeVisible();
   expect(router.state.location.pathname).toBe('/');
   expect(router.state.location.search).toBe('');
