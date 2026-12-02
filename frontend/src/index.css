@@ -204,6 +204,18 @@
   html {
     @apply font-sans;
   }
+  *,
+  html,
+  body {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  ::-webkit-scrollbar,
+  *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
   body {
     @apply bg-background text-foreground;
     margin: 0;

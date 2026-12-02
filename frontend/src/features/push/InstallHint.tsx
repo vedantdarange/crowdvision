@@ -109,7 +109,7 @@ export function InstallHint() {
   return (
     <section
       aria-label="Install app"
-      className="mx-auto mt-3 flex max-w-6xl items-center justify-between gap-3 rounded-2xl border border-border bg-accent/70 px-4 py-3 text-sm text-accent-foreground shadow-xs"
+      className="mt-3 flex w-full items-center justify-between gap-3 rounded-2xl border border-border bg-accent/70 px-4 py-3 text-sm text-accent-foreground shadow-xs"
     >
       <div className="flex items-start gap-2.5">
         {deferredPrompt ? (

@@ -63,16 +63,42 @@ it('keeps sidebar destinations accessible when collapsed and restores the prefer
   await userEvent.click(
     await screen.findByRole('button', { name: 'Collapse sidebar' }),
   );
+  const frame = document.querySelector('.cv-frame');
+  const sidebar = document.getElementById('venue-sidebar');
+  expect(frame).toHaveAttribute('data-compact', 'true');
+  expect(frame).toHaveAttribute('data-hover-open', 'false');
+  expect(sidebar).not.toBeNull();
   expect(
     screen.getByRole('button', { name: 'Expand sidebar' }),
   ).toHaveAttribute('aria-expanded', 'false');
   expect(
-    screen.getAllByRole('link', { name: 'Help centre' })[0],
-  ).toHaveAttribute('href', '/help');
+    screen
+      .getByRole('button', { name: 'Expand sidebar' })
+      .closest('.rail-footer'),
+  ).not.toBeNull();
+  const [helpLink] = screen.getAllByRole('link', { name: 'Help centre' });
+  expect(helpLink).toBeDefined();
+  if (!helpLink || !sidebar)
+    throw new Error('Expected Help centre link and sidebar');
+  expect(helpLink).toHaveAttribute('href', '/help');
+  await userEvent.unhover(sidebar);
+  await userEvent.hover(sidebar);
+  expect(frame).toHaveAttribute('data-compact', 'true');
+  expect(frame).toHaveAttribute('data-hover-open', 'true');
+  await userEvent.unhover(sidebar);
+  expect(frame).toHaveAttribute('data-hover-open', 'false');
   first.unmount();
   mount();
+  expect(document.querySelector('.cv-frame')).toHaveAttribute(
+    'data-compact',
+    'true',
+  );
   await userEvent.click(
     await screen.findByRole('button', { name: 'Expand sidebar' }),
+  );
+  expect(document.querySelector('.cv-frame')).toHaveAttribute(
+    'data-compact',
+    'false',
   );
   expect(
     screen.getByRole('button', { name: 'Collapse sidebar' }),
