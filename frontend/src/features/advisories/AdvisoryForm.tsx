@@ -1,26 +1,32 @@
+import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
-import { Loader2, Megaphone } from 'lucide-react';
+import { Megaphone, TriangleAlert } from 'lucide-react';
 import type { ZoneState } from '@contract/types';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ApiRequestError } from '@/lib/apiClient';
+import { AdvisoryCard } from './AdvisoryCard';
 import { useCreateAdvisory } from './api';
+
+const TITLE_MAX = 255;
+const BODY_MAX = 4000;
 
 const advisorySchema = z.object({
   title: z
     .string()
     .trim()
     .min(1, 'Enter an advisory title.')
-    .max(255, 'Keep title within 255 characters.'),
+    .max(TITLE_MAX, 'Keep title within 255 characters.'),
   body: z
     .string()
     .trim()
     .min(1, 'Enter the advisory message.')
-    .max(4000, 'Keep message within 4000 characters.'),
+    .max(BODY_MAX, 'Keep message within 4000 characters.'),
   severity: z.enum(['INFO', 'WARNING', 'URGENT']),
   zone_id: z.string(),
   expires_at: z.string().refine((value) => {
@@ -34,6 +40,7 @@ type AdvisoryFormValues = z.infer<typeof advisorySchema>;
 
 export function AdvisoryForm({ zones }: { zones: ZoneState[] }) {
   const createMutation = useCreateAdvisory();
+  const [previewCreatedAt] = useState(() => new Date().toISOString());
 
   const {
     register,
@@ -52,6 +59,29 @@ export function AdvisoryForm({ zones }: { zones: ZoneState[] }) {
       expires_at: '',
     },
   });
+
+  const watched = useWatch({ control });
+  const titleValue = watched.title ?? '';
+  const bodyValue = watched.body ?? '';
+  const severityValue = watched.severity ?? 'INFO';
+  const zoneIdValue = watched.zone_id ?? '';
+  const expiresAtValue = watched.expires_at ?? '';
+
+  const selectedZone = zoneIdValue
+    ? (zones.find((z) => String(z.id) === zoneIdValue) ?? null)
+    : null;
+  const scopeSummary = selectedZone ? selectedZone.name : 'All zones (public)';
+
+  const trimmedExpiry = expiresAtValue.trim();
+  const parsedExpiryMs = trimmedExpiry ? Date.parse(trimmedExpiry) : NaN;
+  const previewExpiresAt = Number.isFinite(parsedExpiryMs)
+    ? new Date(parsedExpiryMs).toISOString()
+    : null;
+  const expirySummary = !trimmedExpiry
+    ? 'No expiry (active until retracted)'
+    : Number.isFinite(parsedExpiryMs)
+      ? `Expires ${new Date(parsedExpiryMs).toLocaleString()}`
+      : 'Invalid expiry time';
 
   async function onSubmit(values: AdvisoryFormValues) {
     try {
@@ -111,33 +141,59 @@ export function AdvisoryForm({ zones }: { zones: ZoneState[] }) {
       <h2>Publish new advisory</h2>
 
       <div className="space-y-1.5">
-        <Label htmlFor="adv-title">Title</Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="adv-title">Title</Label>
+          <span
+            id="adv-title-count"
+            className="tabular-nums text-xs text-muted-foreground"
+          >
+            {titleValue.length} / {TITLE_MAX}
+          </span>
+        </div>
         <Input
           id="adv-title"
-          maxLength={255}
+          maxLength={TITLE_MAX}
           aria-invalid={Boolean(errors.title)}
+          aria-describedby={
+            errors.title ? 'adv-title-error adv-title-count' : 'adv-title-count'
+          }
           placeholder="E.g. Use East Gate exit lane"
           {...register('title')}
         />
         {errors.title && (
-          <p role="alert" className="text-critical text-sm">
+          <p
+            id="adv-title-error"
+            role="alert"
+            className="text-critical text-sm"
+          >
             {errors.title.message}
           </p>
         )}
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="adv-body">Message</Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="adv-body">Message</Label>
+          <span
+            id="adv-body-count"
+            className="tabular-nums text-xs text-muted-foreground"
+          >
+            {bodyValue.length} / {BODY_MAX}
+          </span>
+        </div>
         <Textarea
           id="adv-body"
           rows={4}
-          maxLength={4000}
+          maxLength={BODY_MAX}
           aria-invalid={Boolean(errors.body)}
+          aria-describedby={
+            errors.body ? 'adv-body-error adv-body-count' : 'adv-body-count'
+          }
           placeholder="Clear instructions for visitors on site."
           {...register('body')}
         />
         {errors.body && (
-          <p role="alert" className="text-critical text-sm">
+          <p id="adv-body-error" role="alert" className="text-critical text-sm">
             {errors.body.message}
           </p>
         )}
@@ -193,39 +249,75 @@ export function AdvisoryForm({ zones }: { zones: ZoneState[] }) {
             id="adv-expires"
             type="datetime-local"
             aria-invalid={Boolean(errors.expires_at)}
+            aria-describedby={
+              errors.expires_at
+                ? 'adv-expires-error adv-expires-hint'
+                : 'adv-expires-hint'
+            }
             {...register('expires_at')}
           />
+          <p id="adv-expires-hint" className="text-xs text-muted-foreground">
+            Leave blank to keep active until retracted.
+          </p>
           {errors.expires_at && (
-            <p role="alert" className="text-critical text-sm">
+            <p
+              id="adv-expires-error"
+              role="alert"
+              className="text-critical text-sm"
+            >
               {errors.expires_at.message}
             </p>
           )}
         </div>
       </div>
 
+      <section
+        aria-label="Live advisory preview"
+        className="cv-inset space-y-3 p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold tracking-wide text-muted-foreground uppercase">
+            Live public preview
+          </span>
+          <span className="text-muted-foreground">
+            Scope: <strong className="text-foreground">{scopeSummary}</strong> ·{' '}
+            <span>{expirySummary}</span>
+          </span>
+        </div>
+
+        <AdvisoryCard
+          preview
+          headingLevel="h3"
+          advisory={{
+            title: titleValue.trim() || 'Advisory title preview',
+            body:
+              bodyValue.trim() ||
+              'Write visitor instructions above to preview how this advisory appears on public pages.',
+            severity: severityValue,
+            zone_id: selectedZone ? selectedZone.id : null,
+            zone_name: selectedZone ? selectedZone.name : null,
+            created_at: previewCreatedAt,
+            expires_at: previewExpiresAt,
+          }}
+        />
+      </section>
+
       {errors.root && (
-        <p role="alert" className="text-critical text-sm font-medium">
-          {errors.root.message}
-        </p>
+        <Alert variant="critical" role="alert">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription>{errors.root.message}</AlertDescription>
+        </Alert>
       )}
 
       <div>
         <Button
           type="submit"
           className="min-h-11 gap-2"
-          disabled={isSubmitting || createMutation.isPending}
+          pending={isSubmitting || createMutation.isPending}
+          pendingText="Publishing..."
         >
-          {isSubmitting || createMutation.isPending ? (
-            <>
-              <Loader2 size={16} className="animate-spin" aria-hidden />
-              Publishing...
-            </>
-          ) : (
-            <>
-              <Megaphone size={16} aria-hidden />
-              Broadcast advisory
-            </>
-          )}
+          <Megaphone size={16} aria-hidden="true" />
+          Broadcast advisory
         </Button>
       </div>
     </form>

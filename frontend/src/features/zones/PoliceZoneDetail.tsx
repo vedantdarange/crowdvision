@@ -16,9 +16,12 @@ import type { Advisory, ZoneState } from '@contract/types';
 import { LevelBadge } from '@/components/status/LevelBadge';
 import { TrendIcon } from '@/components/status/TrendIcon';
 import { DensityValue } from '@/components/status/DensityValue';
+import { FreshnessBadge } from '@/components/status/FreshnessBadge';
 import { SuspenseBoundary } from '@/components/SuspenseBoundary';
 import { EmptyState } from '@/components/EmptyState';
+import { Alert as AlertNotice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Meter } from '@/components/ui/meter';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Age } from '@/features/police/Alerts';
 import {
@@ -88,7 +91,7 @@ function AdvisoryCard({ advisory }: { advisory: Advisory }) {
   const Icon = meta.icon;
 
   return (
-    <li className="flex flex-col items-start gap-1.5 py-3">
+    <li className="cv-inset flex flex-col items-start gap-1.5 rounded-2xl p-3.5">
       <div className="flex flex-wrap items-center gap-2">
         <span
           className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold ${meta.style}`}
@@ -102,8 +105,13 @@ function AdvisoryCard({ advisory }: { advisory: Advisory }) {
         <small className="text-xs text-muted-foreground">
           <Age ts={advisory.created_at} />
         </small>
+        {advisory.expires_at && (
+          <small className="text-xs text-muted-foreground">
+            · Expires <Age ts={advisory.expires_at} mode="future" />
+          </small>
+        )}
       </div>
-      <h3 className="font-semibold">{advisory.title}</h3>
+      <h3 className="font-semibold text-foreground">{advisory.title}</h3>
       <p className="text-sm text-muted-foreground">{advisory.body}</p>
     </li>
   );
@@ -119,7 +127,7 @@ function ZoneAdvisoriesList({ zoneId }: { zoneId: number }) {
     );
   }
   return (
-    <ul>
+    <ul className="space-y-3">
       {[...advisories]
         .sort((a, b) => b.created_at.localeCompare(a.created_at))
         .map((advisory) => (
@@ -172,12 +180,34 @@ function ZoneLiveView({
 }) {
   const { data: zone } = useZone(zoneId);
   const activeSources = zone.sources.filter((s) => s.is_active);
+  const onlineSources = activeSources.filter(
+    (s) => s.status === 'ONLINE',
+  ).length;
   const summary = formatZoneChartSummary(zone);
 
-  const thresholdSummary =
-    zone.mode === 'COUNT'
-      ? `Warning ${zone.warning_count ?? '—'} · Critical ${zone.critical_count ?? '—'} people`
-      : `Warning ${zone.warning_density} · Critical ${zone.critical_density} people/m²`;
+  const isCount = zone.mode === 'COUNT';
+  const warningThreshold = isCount ? zone.warning_count : zone.warning_density;
+  const criticalThreshold = isCount
+    ? zone.critical_count
+    : zone.critical_density;
+  const currentValue = isCount ? zone.count : zone.density;
+  const meterMax = Math.max(
+    (criticalThreshold ?? 0) * 1.25,
+    (currentValue ?? 0) * 1.1,
+    1,
+  );
+  const meterTone: 'safe' | 'warning' | 'critical' | 'no-data' =
+    zone.level === 'CRITICAL'
+      ? 'critical'
+      : zone.level === 'WARNING'
+        ? 'warning'
+        : zone.level === 'NO_DATA' || currentValue === null
+          ? 'no-data'
+          : 'safe';
+
+  const thresholdSummary = isCount
+    ? `Warning ${zone.warning_count ?? '—'} · Critical ${zone.critical_count ?? '—'} people`
+    : `Warning ${zone.warning_density} · Critical ${zone.critical_density} people/m²`;
 
   return (
     <section className="police-page">
@@ -187,7 +217,7 @@ function ZoneLiveView({
         </Link>
         <Link
           to={`/police/monitor?zone_id=${zone.id}`}
-          className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium no-underline hover:bg-muted"
+          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium no-underline hover:bg-muted"
         >
           <Video aria-hidden="true" size={16} />
           Stream to this zone
@@ -207,36 +237,102 @@ function ZoneLiveView({
         </div>
       </header>
 
-      <section
-        aria-label="Live zone readings"
-        className="glass grid grid-cols-2 gap-4 sm:grid-cols-4"
-      >
-        <div>
-          <span className="text-xs text-muted-foreground">Count</span>
-          <p className="tabular-nums text-2xl font-semibold">
-            {zone.count ?? '—'}
-          </p>
-        </div>
-        <div>
-          <span className="text-xs text-muted-foreground">Density</span>
-          <p className="text-2xl font-semibold">
-            <DensityValue value={zone.density} />
-          </p>
-        </div>
-        <div>
-          <span className="text-xs text-muted-foreground">
-            Thresholds ({zone.mode === 'COUNT' ? 'Count' : 'Density'})
-          </span>
-          <p className="text-sm font-medium">{thresholdSummary}</p>
-          <p className="text-xs text-muted-foreground">
-            Area {Math.round(zone.area_m2)} m²
-          </p>
-        </div>
-        <div>
-          <span className="text-xs text-muted-foreground">Last update</span>
-          <p className="text-sm font-medium">
-            <Age ts={zone.live_updated_at} />
-          </p>
+      <section aria-label="Live zone readings" className="glass space-y-4">
+        <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+          <div className="cv-inset space-y-3 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  {isCount ? 'Current count (smoothed)' : 'Current density'}
+                </span>
+                {isCount ? (
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="reading text-3xl text-foreground">
+                      {zone.count ?? '—'}
+                    </span>
+                    <span className="text-sm text-muted-foreground">
+                      {zone.count === null
+                        ? 'No live readings'
+                        : zone.count === 1
+                          ? 'person'
+                          : 'people'}
+                    </span>
+                  </div>
+                ) : (
+                  <div>
+                    <DensityValue
+                      value={zone.density}
+                      className="text-3xl font-semibold text-foreground"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <FreshnessBadge
+                ts={zone.live_updated_at}
+                prefix="Updated"
+                emptyLabel="No data yet"
+                className="text-xs text-muted-foreground"
+              />
+            </div>
+
+            <Meter
+              value={currentValue ?? 0}
+              max={meterMax}
+              low={warningThreshold ?? undefined}
+              high={criticalThreshold ?? undefined}
+              optimum={0}
+              tone={meterTone}
+              label={`${zone.name} ${isCount ? 'count' : 'density'} against configured thresholds`}
+              valueText={
+                currentValue === null
+                  ? 'No live readings yet'
+                  : isCount
+                    ? `${currentValue} people (warning ${warningThreshold ?? '—'}, critical ${criticalThreshold ?? '—'})`
+                    : `${formatDensity(currentValue)} people/m² (warning ${warningThreshold ?? '—'}, critical ${criticalThreshold ?? '—'})`
+              }
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>
+                {isCount ? (
+                  <>
+                    Density:{' '}
+                    <DensityValue
+                      value={zone.density}
+                      className="font-medium text-foreground"
+                      unitClassName="text-xs"
+                    />
+                  </>
+                ) : (
+                  <span className="tabular-nums">
+                    Count:{' '}
+                    <strong className="text-foreground">
+                      {zone.count ?? '—'}
+                    </strong>
+                  </span>
+                )}
+              </span>
+              <span>{thresholdSummary}</span>
+            </div>
+          </div>
+
+          <div className="cv-inset flex flex-col justify-between gap-3 p-4">
+            <div className="space-y-1">
+              <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Thresholds ({isCount ? 'Count' : 'Density'})
+              </span>
+              <p className="text-sm font-medium text-foreground">
+                {thresholdSummary}
+              </p>
+            </div>
+            <div className="space-y-0.5">
+              <span className="text-xs text-muted-foreground">Zone area</span>
+              <p className="tabular-nums text-sm font-semibold text-foreground">
+                {Math.round(zone.area_m2)} m²
+              </p>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -256,13 +352,14 @@ function ZoneLiveView({
           <div
             role="group"
             aria-label="History range"
-            className="flex flex-wrap gap-1.5"
+            className="inline-flex flex-wrap items-center gap-1 rounded-full bg-secondary p-1"
           >
             {(Object.keys(HISTORY_RANGES) as HistoryRange[]).map((key) => (
               <Button
                 key={key}
                 type="button"
-                variant={range === key ? 'default' : 'outline'}
+                size="sm"
+                variant={range === key ? 'default' : 'ghost'}
                 aria-pressed={range === key}
                 className="min-h-11"
                 onClick={() => onRangeChange(key)}
@@ -306,9 +403,38 @@ function ZoneLiveView({
 
       <div className="police-grid">
         <section className="glass space-y-3">
-          <h2 className="m-0">Camera &amp; video sources</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="m-0">Camera &amp; video sources</h2>
+            {activeSources.length > 0 && (
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                  onlineSources > 0
+                    ? 'border-safe/30 bg-safe-bg text-safe'
+                    : 'border-warning/35 bg-warning-bg text-warning'
+                }`}
+              >
+                {onlineSources > 0 ? (
+                  <>
+                    <Radio aria-hidden="true" size={12} />
+                    <span>
+                      {onlineSources}/{activeSources.length} sources online
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <WifiOff aria-hidden="true" size={12} />
+                    <span>
+                      All sources offline (0/{activeSources.length} online)
+                    </span>
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+
           {activeSources.length === 0 ? (
             <EmptyState
+              variant="unconfigured"
               title="No sources configured"
               description="Add a webcam or video file source in Camera control."
               action={
@@ -321,52 +447,63 @@ function ZoneLiveView({
               }
             />
           ) : (
-            <ul>
-              {activeSources.map((source) => {
-                const online = source.status === 'ONLINE';
-                return (
-                  <li key={source.id} className="justify-between">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {source.kind === 'WEBCAM' ? (
-                          <Camera aria-hidden="true" size={16} />
-                        ) : (
-                          <Film aria-hidden="true" size={16} />
-                        )}
-                        <strong>{source.name}</strong>
-                      </div>
-                      <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                        <span>Coverage {source.coverage_area_m2} m²</span>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {source.last_frame_at ? (
-                            <>
-                              Last frame <Age ts={source.last_frame_at} />
-                            </>
+            <>
+              {onlineSources === 0 && (
+                <AlertNotice variant="warning">
+                  <WifiOff aria-hidden="true" />
+                  <span>
+                    All configured camera sources in this zone are offline.
+                    Start a feed in Camera control to resume live readings.
+                  </span>
+                </AlertNotice>
+              )}
+              <ul>
+                {activeSources.map((source) => {
+                  const online = source.status === 'ONLINE';
+                  return (
+                    <li key={source.id} className="justify-between">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {source.kind === 'WEBCAM' ? (
+                            <Camera aria-hidden="true" size={16} />
                           ) : (
-                            'Last frame: never'
+                            <Film aria-hidden="true" size={16} />
                           )}
-                        </span>
-                      </p>
-                    </div>
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold ${
-                        online
-                          ? 'bg-safe-bg text-safe'
-                          : 'bg-no-data-bg text-no-data'
-                      }`}
-                    >
-                      {online ? (
-                        <Radio aria-hidden="true" size={14} />
-                      ) : (
-                        <WifiOff aria-hidden="true" size={14} />
-                      )}
-                      <span>{online ? 'ONLINE' : 'OFFLINE'}</span>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+                          <strong>{source.name}</strong>
+                        </div>
+                        <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                          <span>Coverage {source.coverage_area_m2} m²</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {source.last_frame_at ? (
+                              <>
+                                Last frame <Age ts={source.last_frame_at} />
+                              </>
+                            ) : (
+                              'Last frame: never'
+                            )}
+                          </span>
+                        </p>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold ${
+                          online
+                            ? 'bg-safe-bg text-safe'
+                            : 'bg-no-data-bg text-no-data'
+                        }`}
+                      >
+                        {online ? (
+                          <Radio aria-hidden="true" size={14} />
+                        ) : (
+                          <WifiOff aria-hidden="true" size={14} />
+                        )}
+                        <span>{online ? 'ONLINE' : 'OFFLINE'}</span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
         </section>
 

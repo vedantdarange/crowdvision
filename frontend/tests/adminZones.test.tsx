@@ -124,11 +124,16 @@ vi.mock('@/features/admin/ZoneEditorMap', () => ({
   ZoneEditorMap: ({
     initialPolygon,
     onPolygonChange,
+    resetVersion = 0,
   }: {
     initialPolygon: PolygonGeometry | null;
     onPolygonChange: (p: PolygonGeometry | null) => void;
+    resetVersion?: number;
   }) => (
-    <div data-testid="zone-editor-map-stub">
+    <div
+      data-testid="zone-editor-map-stub"
+      data-reset-version={String(resetVersion)}
+    >
       <span>
         {initialPolygon ? 'Has initial polygon' : 'No initial polygon'}
       </span>
@@ -244,6 +249,44 @@ describe('ZoneDrawControl wrapper', () => {
     expect(mapLibMocks.fakeMap.removeControl).toHaveBeenCalledWith(
       mapLibMocks.getLastControl(),
     );
+  });
+
+  it('restores initial polygon when resetVersion increments without remounting', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <ZoneDrawControl
+        initialPolygon={SAMPLE_POLY}
+        onChange={onChange}
+        resetVersion={0}
+      />,
+    );
+
+    mapLibMocks.tdInstance.enabled = true;
+    mapLibMocks.emitTd('ready');
+    expect(mapLibMocks.tdInstance.addFeatures).toHaveBeenCalledTimes(1);
+
+    // Simulate a modified polygon currently in Terra Draw snapshot, then trigger discard reset.
+    mapLibMocks.setSnapshot([
+      {
+        id: 'feat-edited',
+        type: 'Feature',
+        geometry: BOWTIE_POLY,
+        properties: { mode: 'polygon' },
+      },
+    ]);
+    rerender(
+      <ZoneDrawControl
+        initialPolygon={SAMPLE_POLY}
+        onChange={onChange}
+        resetVersion={1}
+      />,
+    );
+
+    expect(mapLibMocks.tdInstance.removeFeatures).toHaveBeenCalledWith([
+      'feat-edited',
+    ]);
+    expect(mapLibMocks.tdInstance.addFeatures).toHaveBeenCalledTimes(2);
+    expect(mapLibMocks.fakeMap.addControl).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -397,6 +440,70 @@ describe('AdminZonesPage (/admin/zones)', () => {
 
     expect(await screen.findByText('No zones configured')).toBeVisible();
   });
+
+  it('filters zones by name and active status and resets empty filtered results', async () => {
+    const baseZones = (zonesFixture as { data: ZoneState[] }).data;
+    const zones: ZoneState[] = [
+      ...baseZones,
+      {
+        ...baseZones[0]!,
+        id: 99,
+        name: 'North Overflow',
+        is_active: false,
+        sources: [],
+        open_alert_id: null,
+      },
+    ];
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ data: zones }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const client = makeClient();
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/admin/zones',
+          element: (
+            <main>
+              <AdminZonesPage />
+            </main>
+          ),
+        },
+        { path: '/admin/zones/new', element: <div>New</div> },
+        { path: '/admin/zones/:id/edit', element: <div>Edit</div> },
+        { path: '/admin/sources', element: <div>Sources</div> },
+      ],
+      { initialEntries: ['/admin/zones'] },
+    );
+
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+
+    const table = await screen.findByRole('table');
+    expect(screen.getByText('Workspace management')).toBeVisible();
+    expect(within(table).getByText('Main Gate')).toBeVisible();
+    expect(within(table).getByText('North Overflow')).toBeVisible();
+
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'inactive');
+    expect(within(table).queryByText('Main Gate')).toBeNull();
+    expect(within(table).getByText('North Overflow')).toBeVisible();
+
+    await userEvent.type(screen.getByLabelText('Search zones'), 'Unknown Zone');
+    expect(await screen.findByText('No matching zones')).toBeVisible();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /Reset filters/i }),
+    );
+    const restoredTable = await screen.findByRole('table');
+    expect(within(restoredTable).getByText('Main Gate')).toBeVisible();
+    expect(within(restoredTable).getByText('North Overflow')).toBeVisible();
+  });
 });
 
 describe('ZoneEditorPage (/admin/zones/new & /admin/zones/:id/edit)', () => {
@@ -488,22 +595,29 @@ describe('ZoneEditorPage (/admin/zones/new & /admin/zones/:id/edit)', () => {
 
     await screen.findByRole('button', { name: /Simulate draw polygon/i });
     expect(screen.getByText(/Fruin crowd-safety thresholds/i)).toBeVisible();
+    expect(screen.getByText('No polygon drawn')).toBeVisible();
     expect((await axe(container)).violations).toEqual([]);
 
-    // Draw self-intersecting polygon -> rejected immediately.
+    // Submitting with empty fields / no polygon keeps "Create zone" clickable and surfaces validation errors.
+    await userEvent.click(screen.getByRole('button', { name: /Create zone/i }));
+    expect(await screen.findByText('Enter a zone name.')).toBeVisible();
+
+    // Draw self-intersecting polygon -> rejected immediately with explicit invalid geometry status.
     mockNextDrawnPolygon = BOWTIE_POLY;
     await userEvent.click(
       screen.getByRole('button', { name: /Simulate draw polygon/i }),
     );
+    expect(screen.getByText(/Invalid geometry/i)).toBeVisible();
     expect(
       screen.getByText(/Polygon edges cannot cross or self-intersect/i),
     ).toBeInTheDocument();
 
-    // Draw valid polygon -> preview Area rendered.
+    // Draw valid polygon -> valid status + preview Area rendered.
     mockNextDrawnPolygon = SAMPLE_POLY;
     await userEvent.click(
       screen.getByRole('button', { name: /Simulate draw polygon/i }),
     );
+    expect(screen.getByText(/Valid polygon/i)).toBeVisible();
     expect(screen.getByText(/Area: \d+\.\d m² \(preview/i)).toBeInTheDocument();
 
     // Test warning >= critical rejection.
@@ -634,6 +748,113 @@ describe('ZoneEditorPage (/admin/zones/new & /admin/zones/:id/edit)', () => {
     expect(toastMock.success).toHaveBeenCalledWith(
       `Saved "${targetZone.name}" (41.2 m²).`,
     );
+  });
+
+  it('guards invalid non-numeric edit IDs and discards unsaved form + polygon changes without remounting the map', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const client = makeClient();
+    const invalidRouter = createMemoryRouter(
+      [
+        {
+          path: '/admin/zones/:id/edit',
+          element: (
+            <main>
+              <ZoneEditorPage />
+            </main>
+          ),
+        },
+        { path: '/admin/zones', element: <div>Zones List Target</div> },
+      ],
+      { initialEntries: ['/admin/zones/not-a-number/edit'] },
+    );
+
+    const invalidRender = render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={invalidRouter} />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Invalid zone ID')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Create zone/i })).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    invalidRender.unmount();
+
+    const zones = (zonesFixture as { data: ZoneState[] }).data;
+    const targetZone = zones[0]!;
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith(`/zones/${targetZone.id}`)) {
+        return new Response(JSON.stringify({ data: targetZone }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ data: zones }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const editClient = makeClient();
+    const editRouter = createMemoryRouter(
+      [
+        {
+          path: '/admin/zones/:id/edit',
+          element: (
+            <main>
+              <ZoneEditorPage />
+            </main>
+          ),
+        },
+        { path: '/admin/zones', element: <div>Zones List Target</div> },
+      ],
+      { initialEntries: [`/admin/zones/${targetZone.id}/edit`] },
+    );
+
+    render(
+      <QueryClientProvider client={editClient}>
+        <RouterProvider router={editRouter} />
+      </QueryClientProvider>,
+    );
+
+    const nameInput = await screen.findByLabelText('Name');
+    const discardBtn = screen.getByRole('button', {
+      name: /Discard changes/i,
+    });
+    expect(discardBtn).toBeDisabled();
+    expect(screen.getByText('All changes saved')).toBeVisible();
+
+    const mapStub = screen.getByTestId('zone-editor-map-stub');
+    expect(mapStub).toHaveAttribute('data-reset-version', '0');
+
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, 'Renamed Gate');
+    mockNextDrawnPolygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [73.857, 18.521],
+          [73.8572, 18.521],
+          [73.8572, 18.5212],
+          [73.857, 18.5212],
+          [73.857, 18.521],
+        ],
+      ],
+    };
+    await userEvent.click(
+      screen.getByRole('button', { name: /Simulate draw polygon/i }),
+    );
+
+    expect(screen.getByText('Unsaved changes')).toBeVisible();
+    expect(discardBtn).toBeEnabled();
+
+    await userEvent.click(discardBtn);
+
+    expect(screen.getByLabelText('Name')).toHaveValue(targetZone.name);
+    expect(screen.getByText('All changes saved')).toBeVisible();
+    expect(discardBtn).toBeDisabled();
+    expect(screen.getByTestId('zone-editor-map-stub')).toBe(mapStub);
+    expect(mapStub).toHaveAttribute('data-reset-version', '1');
   });
 });
 
@@ -792,5 +1013,148 @@ describe('AdminSourcesPage (/admin/sources)', () => {
     await waitFor(() => {
       expect(within(zone1Table).queryByText('East Tripod Cam')).toBeNull();
     });
+  });
+
+  it('separates active state, live health, and freshness; supports search, active-state filters, and EditSourceDialog 422 name mapping', async () => {
+    const zones = (zonesFixture as { data: ZoneState[] }).data;
+    const recentIso = new Date(Date.now() - 25_000).toISOString();
+    const sources: SourceInfo[] = [
+      {
+        id: 11,
+        zone_id: 1,
+        name: 'Gate North Live',
+        kind: 'WEBCAM',
+        coverage_area_m2: 20,
+        is_active: true,
+        status: 'ONLINE',
+        last_frame_at: recentIso,
+        created_at: '2026-11-24T10:15:30Z',
+      },
+      {
+        id: 12,
+        zone_id: 2,
+        name: 'Stage Backup Feed',
+        kind: 'VIDEO_FILE',
+        coverage_area_m2: 50,
+        is_active: false,
+        status: 'OFFLINE',
+        last_frame_at: null,
+        created_at: '2026-11-24T10:15:30Z',
+      },
+    ];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/zones')) {
+        return new Response(JSON.stringify({ data: zones }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/sources/11') && init?.method === 'PATCH') {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'Validation failed',
+              details: {
+                name: ['Source name already exists in this zone.'],
+              },
+            },
+          }),
+          { status: 422, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ data: sources }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const client = makeClient();
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/admin/sources',
+          element: (
+            <main>
+              <AdminSourcesPage />
+            </main>
+          ),
+        },
+      ],
+      { initialEntries: ['/admin/sources'] },
+    );
+
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+
+    const zone1Section = await screen.findByLabelText(/Sources in Main Gate/i);
+    const zone1Table = within(zone1Section).getByRole('table');
+    expect(within(zone1Table).getByText('Configured')).toBeVisible();
+    expect(within(zone1Table).getByText('Live health')).toBeVisible();
+    expect(within(zone1Table).getByText('Last frame')).toBeVisible();
+
+    const onlineRow = within(zone1Table)
+      .getByText('Gate North Live')
+      .closest('tr')!;
+    expect(within(onlineRow).getByText('Active')).toBeVisible();
+    expect(within(onlineRow).getByText('Online')).toBeVisible();
+    expect(within(onlineRow).getByText(/s ago/i)).toBeVisible();
+
+    const zone2Section = screen.getByLabelText(/Sources in Stage Area/i);
+    const zone2Table = within(zone2Section).getByRole('table');
+    const disabledRow = within(zone2Table)
+      .getByText('Stage Backup Feed')
+      .closest('tr')!;
+    expect(within(disabledRow).getByText('Disabled')).toBeVisible();
+    expect(within(disabledRow).getByText('Offline')).toBeVisible();
+    expect(within(disabledRow).getByText('No frames yet')).toBeVisible();
+
+    // Mobile cards also separate active state, health, and freshness.
+    const zone2Cards = zone2Section.querySelector('.queue-cards')!;
+    expect(zone2Cards.textContent).toMatch(/Disabled/);
+    expect(zone2Cards.textContent).toMatch(/Offline/);
+    expect(zone2Cards.textContent).toMatch(/No frames yet/);
+
+    // Filter by active state = Disabled -> shows only Stage Backup Feed.
+    await userEvent.selectOptions(
+      screen.getByLabelText('Active state'),
+      'disabled',
+    );
+    expect(screen.queryByLabelText(/Sources in Main Gate/i)).toBeNull();
+    expect(screen.getByLabelText(/Sources in Stage Area/i)).toBeVisible();
+
+    // Search for non-existent source -> filtered empty state + Reset filters.
+    await userEvent.type(
+      screen.getByLabelText('Search zone or source'),
+      'Nonexistent Cam',
+    );
+    expect(await screen.findByText('No matching sources')).toBeVisible();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /Reset filters/i }),
+    );
+    expect(await screen.findByLabelText(/Sources in Main Gate/i)).toBeVisible();
+
+    // EditSourceDialog maps 422 details.name to the Name field.
+    const restoredTable = within(
+      screen.getByLabelText(/Sources in Main Gate/i),
+    ).getByRole('table');
+    const targetRow = within(restoredTable)
+      .getByText('Gate North Live')
+      .closest('tr')!;
+    await userEvent.click(
+      within(targetRow).getByRole('button', { name: /Edit/i }),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: /Save changes/i }),
+    );
+    expect(
+      await screen.findByText('Source name already exists in this zone.'),
+    ).toBeVisible();
   });
 });

@@ -195,3 +195,102 @@ it('explicit Log out on a protected route lands on / cleanly without setting ?ne
   expect(router.state.location.pathname).toBe('/login');
   expect(router.state.location.search).toBe('?next=%2Fpolice%2Falerts');
 });
+
+it('toggles password visibility inside the input wrapper, shows registration helper text, and keeps submit pending state accessible', async () => {
+  const user = userEvent.setup();
+  let resolveLogin!: (res: Response) => void;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveLogin = resolve;
+        }),
+    ),
+  );
+
+  const registerMount = mount('/register');
+  const regPassword = await screen.findByLabelText('Password');
+  expect(regPassword).toHaveAttribute('type', 'password');
+  expect(regPassword).toHaveAccessibleDescription('Use at least 8 characters.');
+
+  const toggleBtn = screen.getByRole('button', { name: 'Show password' });
+  expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+  await user.click(toggleBtn);
+  expect(regPassword).toHaveAttribute('type', 'text');
+  expect(screen.getByRole('button', { name: 'Hide password' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await user.click(screen.getByRole('button', { name: 'Hide password' }));
+  expect(regPassword).toHaveAttribute('type', 'password');
+  registerMount.unmount();
+
+  mount('/login');
+  await user.type(await screen.findByLabelText('Email'), 'cit@example.com');
+  await user.type(screen.getByLabelText('Password'), 'password123');
+  const submitBtn = screen.getByRole('button', { name: 'Sign in' });
+  expect(submitBtn).toHaveClass('w-full');
+  await user.click(submitBtn);
+
+  expect(
+    await screen.findByRole('button', { name: /Signing in…/i }),
+  ).toHaveAttribute('aria-busy', 'true');
+
+  resolveLogin(
+    Response.json({
+      data: {
+        access_token: 'tok',
+        refresh_token: 'ref',
+        user: { ...fixture, role: 'citizen' },
+      },
+    }),
+  );
+});
+
+it('renders themed session restoration cards and contextual AccessPage without nested main landmarks', async () => {
+  useSession.setState({
+    user: null,
+    tokens: { access_token: 'tok-restore', refresh_token: 'ref-restore' },
+  });
+
+  const loginCheck = mount('/login');
+  const loginStatusText = await screen.findByText('Checking your session…');
+  expect(loginStatusText.closest('[role="status"]')).toHaveClass('cv-panel');
+  loginCheck.unmount();
+
+  const guardCheck = mount('/my-reports');
+  const guardStatusText = await screen.findByText('Checking your session…');
+  expect(guardStatusText.closest('[role="status"]')).toHaveClass('cv-panel');
+  guardCheck.unmount();
+
+  useSession.setState({ user: { ...fixture, role: 'police' }, tokens: null });
+  const forbidden = mount('/forbidden', 'police');
+  expect(
+    await screen.findByRole('heading', { name: 'Forbidden', level: 1 }),
+  ).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Return home' })).toHaveAttribute(
+    'href',
+    '/police',
+  );
+  expect(screen.getAllByRole('main')).toHaveLength(1);
+  expect(
+    (
+      await axe(forbidden.container, {
+        rules: { 'color-contrast': { enabled: false } },
+      })
+    ).violations,
+  ).toEqual([]);
+  forbidden.unmount();
+
+  const missing = mount('/does-not-exist', 'citizen');
+  expect(
+    await screen.findByRole('heading', { name: 'Page not found', level: 1 }),
+  ).toBeVisible();
+  expect(screen.getByText(/We could not find that page/i)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Return home' })).toHaveAttribute(
+    'href',
+    '/',
+  );
+  missing.unmount();
+});

@@ -1,11 +1,15 @@
-import { useEffect, useState, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
 import type { Alert, AlertDetail, AlertStatus, ApiOne } from '@contract/types';
 import { apiClient, ApiRequestError } from '@/lib/apiClient';
 import { queryKeys as k } from '@/lib/queryKeys';
-import { relativeTime } from '@/lib/format';
+import {
+  rejectPendingToast,
+  resolvePendingToast,
+  startPendingToast,
+} from '@/lib/toast';
+import { TimeTooltip } from '@/components/TimeTooltip';
 import { useSession } from '@/features/auth';
 import {
   Dialog,
@@ -15,6 +19,8 @@ import {
   DialogClose,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { LevelBadge } from '@/components/status/LevelBadge';
 import { updateAlert, useDelay } from './data';
 
@@ -31,31 +37,29 @@ const available: Record<AlertStatus, Action[]> = {
   RESOLVED: [],
   AUTO_CLEARED: [],
 };
+const primaryAction: Partial<Record<AlertStatus, Action>> = {
+  NEW: 'acknowledge',
+  ACKNOWLEDGED: 'respond',
+  RESPONDING: 'resolve',
+};
 export const label = (value: string) =>
   value[0]!.toUpperCase() + value.slice(1).toLowerCase().replaceAll('_', ' ');
 type Selection = { alert: Alert; action: Action; trigger: HTMLElement };
 export type Choose = (selection: Selection) => void;
 
-export function Age({ ts }: { ts: string | null }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!ts) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [ts]);
-  if (!ts) return <>No data yet</>;
-  const absolute = new Date(ts).toLocaleString();
-  return (
-    <time dateTime={ts} tabIndex={0} title={absolute} className="police-time">
-      {relativeTime(ts, now)}
-      <span>{absolute}</span>
-    </time>
-  );
+export function Age({
+  ts,
+  mode = 'past',
+}: {
+  ts: string | null;
+  mode?: 'past' | 'future';
+}) {
+  return <TimeTooltip ts={ts} mode={mode} />;
 }
 export function Status({ alert }: { alert: Alert }) {
   return (
-    <div>
-      {label(alert.status)}
+    <div className="space-y-1">
+      <span className="font-medium">{label(alert.status)}</span>
       {alert.status === 'NEW' && !alert.condition_active && (
         <small className="review-chip">
           Condition cleared - awaiting review
@@ -65,12 +69,14 @@ export function Status({ alert }: { alert: Alert }) {
   );
 }
 export function Actions({ alert, choose }: { alert: Alert; choose: Choose }) {
+  const nextPrimary = primaryAction[alert.status];
   return (
     <div className="police-actions">
       {available[alert.status].map((action) => (
         <Button
           key={action}
-          variant="outline"
+          type="button"
+          variant={nextPrimary === action ? 'default' : 'outline'}
           onClick={(e) => choose({ alert, action, trigger: e.currentTarget })}
         >
           {label(action)}
@@ -82,15 +88,21 @@ export function Actions({ alert, choose }: { alert: Alert; choose: Choose }) {
 export function AlertCard({ alert, choose }: { alert: Alert; choose: Choose }) {
   return (
     <article className="alert-card">
-      <Link
-        className="inline-flex min-h-11 items-center"
-        to={'/police/alerts/' + alert.id}
-      >
-        {alert.zone_name} · #{alert.id}
-      </Link>
-      <LevelBadge level={alert.level} />
-      <Status alert={alert} />
-      <Age ts={alert.created_at} />
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <Link
+          className="inline-flex min-h-11 items-center font-semibold"
+          to={'/police/alerts/' + alert.id}
+        >
+          {alert.zone_name} · #{alert.id}
+        </Link>
+        <LevelBadge level={alert.level} size="sm" />
+      </div>
+      <div className="flex w-full flex-wrap items-center justify-between gap-2 text-sm">
+        <Status alert={alert} />
+        <span className="text-muted-foreground text-xs">
+          <Age ts={alert.created_at} />
+        </span>
+      </div>
       <Actions alert={alert} choose={choose} />
     </article>
   );
@@ -127,6 +139,9 @@ export function useAlertAction() {
         body: note.trim() ? { note: note.trim() } : {},
       }),
     onMutate: async ({ alert, action }) => {
+      const toastId = startPendingToast(
+        `${label(action)} alert #${alert.id}...`,
+      );
       await client.cancelQueries({ queryKey: ['alerts'] });
       const before =
         client.getQueryData<AlertDetail>(k.alertDetail(alert.id)) ?? alert;
@@ -137,6 +152,7 @@ export function useAlertAction() {
       if (sameSession())
         updateAlert(client, { ...before, status: targets[action] }, false);
       return {
+        toastId,
         before,
         optimistic: client.getQueryData(k.alertDetail(alert.id)),
         pages: pages.map(([key, original]) => ({
@@ -160,7 +176,8 @@ export function useAlertAction() {
         updateAlert(client, snapshot.before, false);
         for (const p of untouched) client.setQueryData(p.key, p.original);
       }
-      toast.error(
+      rejectPendingToast(
+        snapshot?.toastId,
         error instanceof ApiRequestError &&
           error.status === 409 &&
           error.code === 'INVALID_TRANSITION'
@@ -168,8 +185,14 @@ export function useAlertAction() {
           : error.message,
       );
     },
-    onSuccess: ({ data }) => {
-      if (sameSession()) updateAlert(client, data, false);
+    onSuccess: ({ data }, _vars, snapshot) => {
+      if (sameSession()) {
+        updateAlert(client, data, false);
+        resolvePendingToast(
+          snapshot?.toastId,
+          `Alert #${data.id} ${label(data.status).toLowerCase()}.`,
+        );
+      }
     },
     onSettled: () => {
       if (sameSession())
@@ -189,6 +212,8 @@ function ActionDialog({
   const user = useSession((s) => s.user);
   const delay = useDelay(action === 'resolve' && user?.role === 'admin');
   const mutation = useAlertAction();
+  const noteId = `alert-action-note-${alert.id}-${action}`;
+
   return (
     <Dialog
       open
@@ -210,11 +235,12 @@ function ActionDialog({
         </DialogTitle>
         <DialogDescription>
           {alert.zone_name}.{' '}
-          {action === 'resolve' &&
-            'A new alert is raised if the zone is still over the limit after ' +
+          {action === 'resolve'
+            ? 'Confirm resolution: a new alert is raised if the zone is still over the limit after ' +
               (delay.data
                 ? delay.data.reraise_after_s + ' seconds.'
-                : 'the re-raise delay configured in Settings.')}
+                : 'the re-raise delay configured in Settings.')
+            : 'Add an optional operational note for the alert timeline.'}
         </DialogDescription>
         <form
           className="grid gap-3"
@@ -224,15 +250,15 @@ function ActionDialog({
               mutation.mutate({ alert, action, note }, { onSettled: close });
           }}
         >
-          <label>
-            Optional note
-            <textarea
-              className="block w-full rounded border bg-background p-2"
+          <div className="grid gap-1.5">
+            <Label htmlFor={noteId}>Optional note</Label>
+            <Textarea
+              id={noteId}
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
-          </label>
-          <div className="police-actions">
+          </div>
+          <div className="police-actions justify-end">
             <DialogClose asChild>
               <Button
                 type="button"
@@ -242,7 +268,14 @@ function ActionDialog({
                 Cancel
               </Button>
             </DialogClose>
-            <Button disabled={mutation.isPending}>{label(action)}</Button>
+            <Button
+              type="submit"
+              variant="default"
+              pending={mutation.isPending}
+              pendingText={`${label(action)}...`}
+            >
+              {label(action)}
+            </Button>
           </div>
         </form>
       </DialogContent>

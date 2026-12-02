@@ -11,9 +11,13 @@ import type {
   Settings,
   User,
 } from '@contract/types';
-import { apiClient } from '@/lib/apiClient';
+import { ApiRequestError, apiClient } from '@/lib/apiClient';
 import { queryKeys as k } from '@/lib/queryKeys';
-import { toast } from 'sonner';
+import {
+  rejectPendingToast,
+  resolvePendingToast,
+  startPendingToast,
+} from '@/lib/toast';
 
 type Filters = Record<string, string>;
 function parameters(filters: Filters) {
@@ -21,6 +25,7 @@ function parameters(filters: Filters) {
     Object.entries(filters).filter(([, value]) => value !== ''),
   ).toString();
 }
+
 export function useUsers(filters: Filters) {
   return useSuspenseQuery({
     queryKey: k.users(filters),
@@ -28,6 +33,7 @@ export function useUsers(filters: Filters) {
       apiClient<ApiList<User>>('/users?' + parameters(filters), { signal }),
   });
 }
+
 export function useAudit(filters: Filters) {
   return useSuspenseQuery({
     queryKey: k.audit(filters),
@@ -37,6 +43,7 @@ export function useAudit(filters: Filters) {
       }),
   });
 }
+
 type UserWrite =
   | { id: number; body: Partial<Pick<User, 'role' | 'is_active'>> }
   | {
@@ -46,6 +53,7 @@ type UserWrite =
         role: 'admin' | 'police';
       };
     };
+
 export function useWriteUser() {
   const client = useQueryClient();
   return useMutation({
@@ -54,8 +62,14 @@ export function useWriteUser() {
         method: id === undefined ? 'POST' : 'PATCH',
         body,
       }),
-    onSuccess: async (_, input) => {
-      toast.success(
+    onMutate: (input) => ({
+      toastId: startPendingToast(
+        input.id === undefined ? 'Creating account…' : 'Updating account…',
+      ),
+    }),
+    onSuccess: async (_, input, context) => {
+      resolvePendingToast(
+        context?.toastId,
         input.id === undefined ? 'Account created.' : 'Account updated.',
       );
       await Promise.all(
@@ -64,8 +78,24 @@ export function useWriteUser() {
         ),
       );
     },
+    onError: (error, input, context) => {
+      const fallback =
+        input.id === undefined
+          ? 'Could not create account.'
+          : 'Could not update account.';
+      const msg =
+        error instanceof ApiRequestError &&
+        error.status === 409 &&
+        input.id === undefined
+          ? 'An account already uses this email.'
+          : error instanceof Error && error.message
+            ? error.message
+            : fallback;
+      rejectPendingToast(context?.toastId, msg);
+    },
   });
 }
+
 export function useSettings() {
   return useSuspenseQuery({
     queryKey: k.settings,
@@ -73,6 +103,7 @@ export function useSettings() {
       (await apiClient<ApiOne<Settings>>('/settings', { signal })).data,
   });
 }
+
 export function useSaveSettings() {
   const client = useQueryClient();
   return useMutation({
@@ -84,15 +115,28 @@ export function useSaveSettings() {
           body,
         })
       ).data,
-    onSuccess: (data) => {
+    onMutate: () => ({
+      toastId: startPendingToast('Saving settings…'),
+    }),
+    onSuccess: (data, _vars, context) => {
       client.setQueryData(k.settings, data);
       for (const key of [k.help, k.config, ['audit']])
         void client.invalidateQueries({ queryKey: key });
-      toast.success('Settings saved.');
+      resolvePendingToast(context?.toastId, 'Settings saved.');
+    },
+    onError: (error, _vars, context) => {
+      rejectPendingToast(
+        context?.toastId,
+        error instanceof Error && error.message
+          ? error.message
+          : 'Could not save settings.',
+      );
     },
   });
 }
+
 export type Range = { from: string; to: string };
+
 export function useAnalytics(range: Range) {
   const params = parameters(range);
   return useSuspenseQuery({
@@ -106,20 +150,33 @@ export function useAnalytics(range: Range) {
       ).data,
   });
 }
+
 export async function downloadAlerts(range: Range) {
-  const blob = await apiClient<Blob>(
-    '/analytics/export/alerts.csv?' + parameters(range),
-    { responseType: 'blob' },
-  );
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'alerts.csv';
-  document.body.append(link);
+  const toastId = startPendingToast('Preparing alerts CSV…');
   try {
-    link.click();
-  } finally {
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const blob = await apiClient<Blob>(
+      '/analytics/export/alerts.csv?' + parameters(range),
+      { responseType: 'blob' },
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'alerts.csv';
+    document.body.append(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    resolvePendingToast(toastId, 'Downloaded alerts.csv.');
+  } catch (error) {
+    rejectPendingToast(
+      toastId,
+      error instanceof Error && error.message
+        ? error.message
+        : 'Could not download alerts CSV.',
+    );
+    throw error;
   }
 }

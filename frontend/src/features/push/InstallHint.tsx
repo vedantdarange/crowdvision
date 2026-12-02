@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download, Share, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -108,7 +109,7 @@ export function InstallHint() {
   return (
     <section
       aria-label="Install app"
-      className="mx-auto mt-3 flex max-w-6xl items-center justify-between gap-3 rounded-lg border border-teal-500/30 bg-teal-500/10 px-4 py-2.5 text-sm"
+      className="mx-auto mt-3 flex max-w-6xl items-center justify-between gap-3 rounded-2xl border border-border bg-accent/70 px-4 py-3 text-sm text-accent-foreground shadow-xs"
     >
       <div className="flex items-start gap-2.5">
         {deferredPrompt ? (
@@ -119,12 +120,12 @@ export function InstallHint() {
         <div>
           <p className="font-semibold">Install Crowd Safety Monitor</p>
           {deferredPrompt ? (
-            <p className="text-muted-foreground text-xs">
+            <p className="text-xs opacity-90">
               Install to your home screen for full-screen monitoring and
               reliable background push alerts.
             </p>
           ) : (
-            <p className="text-muted-foreground text-xs">
+            <p className="text-xs opacity-90">
               In Safari tap <strong>Share -&gt; Add to Home Screen</strong>.
               Background push notifications work on iOS 16.4+ only for the
               installed app.
@@ -134,22 +135,19 @@ export function InstallHint() {
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {deferredPrompt && (
-          <button
-            type="button"
-            onClick={() => void handleInstall()}
-            className="min-h-11 rounded-md bg-teal-700 px-3 text-xs font-semibold text-white hover:bg-teal-800"
-          >
+          <Button type="button" size="sm" onClick={() => void handleInstall()}>
             Install app
-          </button>
+          </Button>
         )}
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="icon"
           onClick={handleDismiss}
           aria-label="Dismiss install hint"
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border hover:bg-muted"
         >
           <X size={16} aria-hidden />
-        </button>
+        </Button>
       </div>
     </section>
   );

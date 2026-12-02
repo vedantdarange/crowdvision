@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   AlertTriangle,
   Camera,
   CheckCircle2,
@@ -15,6 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ReportKind, ReportStatus, SosType } from '@contract/types';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { GeolocationState } from './useGeolocation';
 
@@ -73,17 +75,17 @@ const STATUS_META: Record<
   PENDING: {
     label: 'Pending',
     Icon: Clock,
-    className: 'bg-warning-bg text-warning border border-warning/30',
+    className: 'border border-warning/35 bg-warning-bg text-warning',
   },
   VERIFIED: {
     label: 'Verified',
     Icon: CheckCircle2,
-    className: 'bg-safe-bg text-safe border border-safe/30',
+    className: 'border border-safe/35 bg-safe-bg text-safe',
   },
   DISMISSED: {
     label: 'Dismissed',
     Icon: XCircle,
-    className: 'bg-muted text-muted-foreground border border-border',
+    className: 'border border-border bg-muted text-muted-foreground',
   },
 };
 
@@ -93,7 +95,7 @@ export function ReportStatusChip({ status }: { status: ReportStatus }) {
     <span
       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${className}`}
     >
-      <Icon size={14} aria-hidden />
+      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
       <span>{label}</span>
     </span>
   );
@@ -109,15 +111,15 @@ export function ReportKindBadge({
   if (kind === 'SOS') {
     const Icon = sosTypeIcon(sosType);
     return (
-      <span className="bg-critical-bg text-critical border-critical/40 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-bold tracking-wide uppercase">
-        <Icon size={15} aria-hidden />
+      <span className="inline-flex items-center gap-1.5 rounded-lg border border-critical/40 bg-critical-bg px-2.5 py-1 text-xs font-bold tracking-wide text-critical uppercase">
+        <Icon className="size-3.5 shrink-0" aria-hidden="true" />
         <span>SOS · {sosTypeLabel(sosType)}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1 text-xs font-semibold">
-      <Camera size={15} aria-hidden />
+    <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-semibold text-secondary-foreground">
+      <Camera className="size-3.5 shrink-0" aria-hidden="true" />
       <span>Crowd photo</span>
     </span>
   );
@@ -126,23 +128,42 @@ export function ReportKindBadge({
 export function LocationStatusBox({
   geo,
   reasonText,
+  heading,
 }: {
   geo: GeolocationState;
   reasonText: string;
+  heading?: string;
 }) {
+  const ready = geo.status === 'ready' && geo.coords;
+  const locating = geo.status === 'locating';
+
   return (
-    <div className="space-y-2 rounded-xl border bg-card p-4">
+    <div className="cv-panel space-y-3 p-4 sm:p-5">
+      {heading && (
+        <h2 className="text-base font-semibold text-foreground">{heading}</h2>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 font-semibold">
-          {geo.status === 'locating' ? (
-            <Loader2 size={18} className="animate-spin" aria-hidden />
+        <div className="flex items-center gap-2 font-semibold text-foreground">
+          {locating ? (
+            <Loader2
+              className="size-4.5 shrink-0 animate-spin text-primary"
+              aria-hidden="true"
+            />
+          ) : ready ? (
+            <MapPin
+              className="size-4.5 shrink-0 text-safe"
+              aria-hidden="true"
+            />
           ) : (
-            <MapPin size={18} aria-hidden />
+            <MapPin
+              className="size-4.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
           )}
-          <span>
-            {geo.status === 'ready' && geo.coords
+          <span className="text-sm sm:text-base">
+            {ready && geo.coords
               ? `Location ready · accuracy ±${geo.coords.accuracy} m`
-              : geo.status === 'locating'
+              : locating
                 ? 'Capturing high-accuracy GPS location (up to 10 s)...'
                 : 'Location required'}
           </span>
@@ -150,29 +171,27 @@ export function LocationStatusBox({
         <Button
           type="button"
           variant="outline"
-          className="min-h-11 gap-2"
+          size="sm"
           onClick={geo.retry}
-          disabled={geo.status === 'locating'}
+          disabled={locating}
         >
-          <RefreshCw size={16} aria-hidden />
+          <RefreshCw className="size-4" aria-hidden="true" />
           Retry location
         </Button>
       </div>
-      {geo.status === 'ready' && geo.coords && geo.coords.accuracy > 100 && (
-        <p className="text-muted-foreground text-xs" role="status">
+      {ready && geo.coords && geo.coords.accuracy > 100 && (
+        <p className="text-xs text-muted-foreground" role="status">
           Accuracy radius is over 100 m — if indoors, step near an open area and
           retry if needed.
         </p>
       )}
       {geo.error && (
-        <div
-          role="alert"
-          className="bg-warning-bg text-warning rounded-lg border px-3 py-2 text-sm"
-        >
-          {geo.error}
-        </div>
+        <Alert variant="warning" role="alert">
+          <AlertCircle aria-hidden="true" />
+          <AlertDescription>{geo.error}</AlertDescription>
+        </Alert>
       )}
-      <p className="text-muted-foreground text-xs">{reasonText}</p>
+      <p className="text-xs text-muted-foreground">{reasonText}</p>
     </div>
   );
 }

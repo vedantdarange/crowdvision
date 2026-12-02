@@ -6,7 +6,7 @@ import Map, {
   Source,
   type MapRef,
 } from '@vis.gl/react-maplibre';
-import { Crosshair, Loader2, LocateFixed } from 'lucide-react';
+import { Crosshair, LocateFixed } from 'lucide-react';
 import { LngLatBounds, setWorkerUrl } from 'maplibre-gl';
 import worker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -22,13 +22,16 @@ export function ZoneEditorMap({
   editingZoneId,
   initialPolygon,
   onPolygonChange,
+  resetVersion = 0,
 }: {
   zones: ZoneState[];
   editingZoneId?: number;
   initialPolygon: PolygonGeometry | null;
   onPolygonChange: (polygon: PolygonGeometry | null) => void;
+  resetVersion?: number;
 }) {
   const mapRef = useRef<MapRef>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const initialFitDone = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -91,6 +94,16 @@ export function ZoneEditorMap({
     initialFitDone.current = true;
   }, [loaded, centreOnZones]);
 
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      mapRef.current?.resize();
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
   function handleCentreOnMe() {
     setLocationNote(null);
     if (
@@ -140,13 +153,10 @@ export function ZoneEditorMap({
             variant="outline"
             className="min-h-11 gap-1.5"
             onClick={handleCentreOnMe}
-            disabled={locating}
+            pending={locating}
+            pendingText="Locating..."
           >
-            {locating ? (
-              <Loader2 size={16} className="animate-spin" aria-hidden />
-            ) : (
-              <LocateFixed size={16} aria-hidden />
-            )}
+            {!locating && <LocateFixed size={16} aria-hidden />}
             Centre on my location
           </Button>
         </div>
@@ -161,9 +171,12 @@ export function ZoneEditorMap({
         </p>
       )}
 
-      <div className="relative isolate h-[52vh] min-h-[340px] w-full overflow-hidden rounded-xl border">
+      <div
+        ref={containerRef}
+        className="cv-operational relative isolate h-[52vh] min-h-[340px] w-full overflow-hidden rounded-xl border"
+      >
         {failed ? (
-          <p className="text-muted-foreground p-6 text-sm">
+          <p className="text-muted-foreground p-6 text-sm" role="status">
             Interactive map tiles could not load in this environment.
           </p>
         ) : (
@@ -178,7 +191,10 @@ export function ZoneEditorMap({
             maxZoom={23}
             mapStyle={mapStyle}
             attributionControl={false}
-            onLoad={() => setLoaded(true)}
+            onLoad={() => {
+              mapRef.current?.resize();
+              setLoaded(true);
+            }}
             onError={() => setFailed(true)}
           >
             <NavigationControl position="top-left" showCompass={false} />
@@ -219,6 +235,7 @@ export function ZoneEditorMap({
             <ZoneDrawControl
               initialPolygon={initialPolygon}
               onChange={onPolygonChange}
+              resetVersion={resetVersion}
             />
           </Map>
         )}

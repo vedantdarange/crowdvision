@@ -1,7 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
 import type { Advisory, AdvisorySeverity, ApiOne } from '@contract/types';
 import { apiClient, ApiRequestError } from '@/lib/apiClient';
+import {
+  rejectPendingToast,
+  resolvePendingToast,
+  startPendingToast,
+} from '@/lib/toast';
 import { updateAdvisory } from '@/features/realtime/cache';
 
 export { useAdvisories } from '@/features/zones/api';
@@ -30,10 +34,23 @@ export function useCreateAdvisory() {
           },
         })
       ).data,
-    onSuccess: (created) => {
+    onMutate: () => ({
+      toastId: startPendingToast('Broadcasting advisory...'),
+    }),
+    onSuccess: (created, _vars, ctx) => {
       updateAdvisory(client, created.id, created);
       void client.invalidateQueries({ queryKey: ['advisories'] });
-      toast.success('Advisory broadcast.');
+      resolvePendingToast(ctx?.toastId, 'Advisory broadcast.');
+    },
+    onError: (error, _vars, ctx) => {
+      rejectPendingToast(
+        ctx?.toastId,
+        error instanceof ApiRequestError && error.status === 422
+          ? 'Check the highlighted advisory fields.'
+          : error instanceof ApiRequestError
+            ? error.message
+            : 'Could not publish advisory.',
+      );
     },
   });
 }
@@ -45,13 +62,17 @@ export function useRetractAdvisory() {
       await apiClient<void>(`/advisories/${id}`, { method: 'DELETE' });
       return id;
     },
-    onSuccess: (id) => {
+    onMutate: () => ({
+      toastId: startPendingToast('Retracting advisory...'),
+    }),
+    onSuccess: (id, _vars, ctx) => {
       updateAdvisory(client, id);
       void client.invalidateQueries({ queryKey: ['advisories'] });
-      toast.success('Advisory retracted.');
+      resolvePendingToast(ctx?.toastId, 'Advisory retracted.');
     },
-    onError: (error) => {
-      toast.error(
+    onError: (error, _vars, ctx) => {
+      rejectPendingToast(
+        ctx?.toastId,
         error instanceof ApiRequestError
           ? error.message
           : 'Could not retract advisory.',

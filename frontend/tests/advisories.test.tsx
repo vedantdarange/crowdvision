@@ -165,12 +165,24 @@ describe('PoliceAdvisoriesPage & citizen live advisory propagation', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Enter the advisory message.')).toBeInTheDocument();
 
+    // Entering text updates live public preview, scope summary, and character counts.
+    const previewRegion = screen.getByRole('region', {
+      name: 'Live advisory preview',
+    });
+    expect(within(previewRegion).getByText('All zones (public)')).toBeVisible();
+
     // Enter past expiry date -> client validation rejects.
     await userEvent.type(screen.getByLabelText('Title'), 'Clear East Exit');
     await userEvent.type(
       screen.getByLabelText('Message'),
       'Use secondary stairwell toward parking.',
     );
+    expect(screen.getByText('15 / 255')).toBeVisible();
+    expect(screen.getByText('39 / 4000')).toBeVisible();
+    expect(
+      within(previewRegion).getByRole('heading', { name: 'Clear East Exit' }),
+    ).toBeVisible();
+
     await userEvent.type(
       screen.getByLabelText(/Optional expiry/i),
       '2020-01-01T10:00',
