@@ -14,7 +14,7 @@
   gap: 0;
   width: 100%;
   min-height: 100svh;
-  border-radius: 24px;
+  border-radius: 0;
   overflow: clip;
   color: var(--ink);
   transition: grid-template-columns var(--duration-panel, 200ms)
@@ -27,9 +27,9 @@
   position: sticky;
   top: 0;
   align-self: start;
+  height: 100svh;
   max-height: 100svh;
   overflow-y: auto;
-  scrollbar-width: thin;
   padding: 24px 12px;
   display: flex;
   flex-direction: column;
@@ -73,40 +73,72 @@
 }
 .rail-link {
   position: relative;
+  isolation: isolate;
   width: 100%;
   min-height: 44px;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 9px 12px;
+  padding: 9px 15px;
   border: 1px solid transparent;
   border-radius: 14px;
   color: var(--soft, var(--muted-foreground));
   font-size: 0.875rem;
   font-weight: 500;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
 }
 .rail-link svg {
   flex: none;
   stroke-width: 1.75;
-}
-.rail-link .rail-label {
   transition:
-    opacity var(--duration-control, 150ms) var(--ease-standard, ease),
-    transform var(--duration-control, 150ms) var(--ease-standard, ease);
+    transform var(--duration-control, 150ms) var(--ease-standard, ease),
+    color var(--duration-control, 150ms) var(--ease-standard, ease);
+}
+.rail-link .rail-label,
+.cv-brand .brand-name {
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    opacity var(--duration-panel, 200ms) var(--ease-standard, ease),
+    max-width var(--duration-panel, 200ms) var(--ease-standard, ease);
+}
+.rail-caption {
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    opacity var(--duration-panel, 200ms) var(--ease-standard, ease),
+    max-height var(--duration-panel, 200ms) var(--ease-standard, ease),
+    margin-bottom var(--duration-panel, 200ms) var(--ease-standard, ease);
+}
+.rail-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 .collapse-btn {
-  border-top: 1px solid var(--line);
   border-radius: 14px;
-  padding-top: 15px;
 }
-.cv-frame[data-compact='true'] .cv-rail :is(.brand-name, .rail-caption) {
-  display: none;
+.cv-frame[data-compact='true']:not([data-hover-open='true'])
+  .cv-rail
+  :is(.brand-name, .rail-label) {
+  opacity: 0;
+  max-width: 0;
+  pointer-events: none;
 }
-.cv-frame[data-compact='true'] .cv-rail .rail-link {
-  justify-content: center;
-  padding-inline: 0;
+.cv-frame[data-compact='true']:not([data-hover-open='true'])
+  .cv-rail
+  .rail-caption {
+  opacity: 0;
+  max-height: 0;
+  margin-bottom: 0;
+  pointer-events: none;
+}
+.cv-frame[data-compact='true']:not([data-hover-open='true'])
+  .cv-rail
+  :is(.cv-brand, .rail-link) {
+  gap: 0;
 }
 .cv-main {
   min-width: 0;

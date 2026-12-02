@@ -148,6 +148,31 @@ function isNestedParentMatch(
   return pathname === path;
 }
 
+function RailTooltip({
+  enabled,
+  label,
+  children,
+}: {
+  enabled: boolean;
+  label: string;
+  children: import('react').ReactElement;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Tooltip
+      delayDuration={100}
+      open={enabled ? open : false}
+      onOpenChange={(next) => {
+        setOpen(enabled && next);
+      }}
+    >
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 function MenuLinks({
   items,
   section,
@@ -187,7 +212,7 @@ function MenuLinks({
                 />
               )}
               <Icon aria-hidden size={18} />
-              <span className={compact ? 'sr-only' : 'rail-label'}>{name}</span>
+              <span className="rail-label">{name}</span>
             </>
           );
         }}
@@ -202,16 +227,11 @@ function MenuLinks({
       );
     }
 
-    if (compact) {
-      return (
-        <Tooltip key={path}>
-          <TooltipTrigger asChild>{link}</TooltipTrigger>
-          <TooltipContent side="right">{name}</TooltipContent>
-        </Tooltip>
-      );
-    }
-
-    return link;
+    return (
+      <RailTooltip key={path} enabled={compact} label={name}>
+        {link}
+      </RailTooltip>
+    );
   });
 }
 
@@ -227,14 +247,46 @@ function Shell({ audience, children }: ShellProps) {
       return false;
     }
   });
+  const [hoverExpanded, setHoverExpanded] = useState(false);
+  const [hoverSuppressed, setHoverSuppressed] = useState(false);
+
   function resize() {
-    setCollapsed(!collapsed);
+    const nextCollapsed = !collapsed;
+    setCollapsed(nextCollapsed);
+    setHoverExpanded(false);
+    setHoverSuppressed(nextCollapsed);
     try {
-      localStorage.setItem('cv-sidebar', collapsed ? 'expanded' : 'compact');
+      localStorage.setItem(
+        'cv-sidebar',
+        nextCollapsed ? 'compact' : 'expanded',
+      );
     } catch {
       /* Keep the current session preference. */
     }
   }
+
+  function handleRailMouseEnter() {
+    if (!collapsed || hoverSuppressed) return;
+    setHoverExpanded(true);
+  }
+
+  function handleRailMouseLeave() {
+    setHoverSuppressed(false);
+    if (hoverExpanded) {
+      setHoverExpanded(false);
+    }
+  }
+
+  function handleRailKeyDown(
+    event: import('react').KeyboardEvent<HTMLElement>,
+  ) {
+    if (event.key === 'Escape' && hoverExpanded) {
+      setHoverExpanded(false);
+    }
+  }
+
+  const isHoverOpen = collapsed && hoverExpanded;
+  const isCompactVisual = collapsed && !hoverExpanded;
   const professional = audience === 'admin' || audience === 'police';
   const { user, logout, logoutFromPath, clearLogoutFromPath } = useSession();
   const [sendingTestPush, setSendingTestPush] = useState(false);
@@ -320,7 +372,7 @@ function Shell({ audience, children }: ShellProps) {
         <MenuLinks
           items={[...main, ...more]}
           section="main"
-          compact={!mobile && collapsed}
+          compact={!mobile && isCompactVisual}
           close={mobile}
           showIndicator={!mobile}
         />
@@ -331,7 +383,7 @@ function Shell({ audience, children }: ShellProps) {
           <MenuLinks
             items={administration}
             section="admin"
-            compact={!mobile && collapsed}
+            compact={!mobile && isCompactVisual}
             close={mobile}
             showIndicator={!mobile}
           />
@@ -343,7 +395,7 @@ function Shell({ audience, children }: ShellProps) {
           <MenuLinks
             items={workspaces}
             section="workspace"
-            compact={!mobile && collapsed}
+            compact={!mobile && isCompactVisual}
             close={mobile}
             showIndicator={!mobile}
           />
@@ -354,45 +406,63 @@ function Shell({ audience, children }: ShellProps) {
 
   const collapseLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
 
+  const brandLink = (
+    <Link
+      to="/"
+      className="cv-brand"
+      aria-label="CrowdVision — Crowd Safety Monitor"
+    >
+      <span className="brand-icon">
+        <Activity size={23} aria-hidden />
+      </span>
+      <span className="brand-name">CrowdVision</span>
+    </Link>
+  );
+
+  const collapseButton = (
+    <button
+      type="button"
+      className="rail-link collapse-btn"
+      onClick={resize}
+      aria-controls="venue-sidebar"
+      aria-expanded={!collapsed}
+      aria-label={collapseLabel}
+    >
+      {collapsed ? (
+        <PanelLeftOpen size={18} aria-hidden />
+      ) : (
+        <PanelLeftClose size={18} aria-hidden />
+      )}
+      <span className="rail-label">{collapseLabel}</span>
+    </button>
+  );
+
   return (
-    <div className="cv-frame" data-compact={collapsed} data-audience={audience}>
+    <div
+      className="cv-frame"
+      data-compact={collapsed}
+      data-hover-open={isHoverOpen}
+      data-audience={audience}
+    >
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <aside id="venue-sidebar" className="cv-rail">
-        <Link
-          to="/"
-          className="cv-brand"
-          aria-label="CrowdVision — Crowd Safety Monitor"
-        >
-          <span className="brand-icon">
-            <Activity size={23} aria-hidden />
-          </span>
-          <span className="brand-name">CrowdVision</span>
-        </Link>
+      <aside
+        id="venue-sidebar"
+        className="cv-rail"
+        onMouseEnter={handleRailMouseEnter}
+        onMouseLeave={handleRailMouseLeave}
+        onKeyDown={handleRailKeyDown}
+      >
+        <RailTooltip enabled={isCompactVisual} label="CrowdVision — Home">
+          {brandLink}
+        </RailTooltip>
         {navigation()}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              className="rail-link collapse-btn"
-              onClick={resize}
-              aria-controls="venue-sidebar"
-              aria-expanded={!collapsed}
-              aria-label={collapseLabel}
-            >
-              {collapsed ? (
-                <PanelLeftOpen size={18} aria-hidden />
-              ) : (
-                <PanelLeftClose size={18} aria-hidden />
-              )}
-              <span className={collapsed ? 'sr-only' : 'rail-label'}>
-                Collapse sidebar
-              </span>
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right">{collapseLabel}</TooltipContent>
-        </Tooltip>
+        <div className="rail-footer">
+          <RailTooltip enabled={isCompactVisual} label={collapseLabel}>
+            {collapseButton}
+          </RailTooltip>
+        </div>
       </aside>
       <div className="cv-main">
         <header className="cv-top">
@@ -520,7 +590,7 @@ export function AppShell({ audience, children }: ShellProps) {
     <ThemeProvider defaultTheme="light">
       <MotionConfig reducedMotion="user">
         <LazyMotion features={domAnimation}>
-          <TooltipProvider delayDuration={350}>
+          <TooltipProvider delayDuration={350} skipDelayDuration={150}>
             <Shell audience={audience}>{children}</Shell>
           </TooltipProvider>
         </LazyMotion>
