@@ -92,7 +92,8 @@ describe('mock REST contract', () => {
     ).toBe(403);
     const data = await (await request('/zones/live')).json();
     expect(data.data).toHaveLength(3);
-    expect(data.data[0]).not.toHaveProperty('count');
+    expect(data.data[0].count).toBeNull();
+    expect(data.data[0]).not.toHaveProperty('warning_density');
     expect(data.data[0]).not.toHaveProperty('sources');
     expect(data.data[0].updated_at).toBeNull();
   });

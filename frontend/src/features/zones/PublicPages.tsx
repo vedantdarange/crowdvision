@@ -25,6 +25,7 @@ import {
 } from '@/components/motion/MotionPrimitives';
 import { ConnectionDot } from '@/components/status/ConnectionDot';
 import { DensityValue } from '@/components/status/DensityValue';
+import { PeopleCount } from '@/components/status/PeopleCount';
 import { FreshnessBadge } from '@/components/status/FreshnessBadge';
 import { LevelBadge } from '@/components/status/LevelBadge';
 import { TrendIcon } from '@/components/status/TrendIcon';
@@ -49,6 +50,9 @@ function Reading({ zone }: { zone: PublicZoneState }) {
     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <LevelBadge level={zone.level} size="sm" />
       <TrendIcon trend={zone.trend} />
+      <span className="text-sm font-semibold text-foreground">
+        <PeopleCount zone={zone} />
+      </span>
       <span className="text-sm font-medium text-foreground">
         {zone.level === 'NO_DATA' || zone.density === null ? (
           <span className="text-muted-foreground">No live data</span>
@@ -491,6 +495,14 @@ export function ZoneDetail() {
         <div className="cv-inset flex flex-wrap items-center justify-between gap-4 p-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Live people count
+            </p>
+            <div className="mt-1 text-3xl font-semibold tracking-tight text-foreground">
+              <PeopleCount zone={state} />
+            </div>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Current crowd density
             </p>
             <div className="mt-1 text-3xl font-semibold tracking-tight text-foreground">
@@ -537,6 +549,7 @@ export function ZoneDetail() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <PeopleCount zone={z} />
                   {z.level === 'NO_DATA' || z.density === null ? (
                     <span className="font-medium text-muted-foreground">
                       No live data

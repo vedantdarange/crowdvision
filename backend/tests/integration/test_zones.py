@@ -17,7 +17,7 @@ _SQUARE = {
 
 _PUBLIC_ZONE_KEYS = {
     "zone_id", "name", "geometry", "centroid",
-    "level", "trend", "density", "updated_at",
+    "level", "trend", "density", "count", "updated_at",
 }
 
 _FULL_ZONE_KEYS = {
@@ -107,6 +107,7 @@ class TestGetZonesLive:
             assert z["level"] == "NO_DATA"
             assert z["trend"] == "STEADY"
             assert z["density"] is None
+            assert z["count"] is None
             assert z["updated_at"] is None
 
     def test_soft_deleted_zone_absent(self, client, clean_db, created_zone, admin_tok):
@@ -167,6 +168,8 @@ class TestGetZonePublic:
         with app.app_context():
             res = get_container().zone_service.get_public(zones[0]["id"], live_states=live_states)
         alts = res["alternatives"]
+        assert res["state"]["count"] == 50
+        assert [a["count"] for a in alts] == [10, 12, 5]
         assert [a["zone_id"] for a in alts] == [zones[2]["id"], zones[3]["id"], zones[4]["id"]]
         for a in alts:
             assert set(a.keys()) == _PUBLIC_ZONE_KEYS

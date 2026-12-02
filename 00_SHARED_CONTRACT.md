@@ -219,8 +219,9 @@ export interface Zone extends Thresholds {
   is_active: boolean; created_at: ISODateTime; updated_at: ISODateTime;
 }
 
-/** What a citizen / anonymous visitor may see. NEVER add counts, sources or thresholds here. */
+/** Public live readings, including smoothed occupancy. Excludes sources and thresholds. */
 export interface PublicZoneState {
+  count: number | null; // smoothed people count; null when NO_DATA
   zone_id: number; name: string; geometry: PolygonGeometry; centroid: LatLng;
   level: Level; trend: Trend; density: number | null;  // 1 decimal; null when NO_DATA
   updated_at: ISODateTime | null;

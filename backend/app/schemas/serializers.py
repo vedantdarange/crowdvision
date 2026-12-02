@@ -50,7 +50,7 @@ def serialize_public_zone(
 ) -> dict[str, Any]:
     """Return a PublicZoneState dict (exact keys from contract §5).
 
-    NEVER includes counts, thresholds, sources, or area_m2.
+    Includes the live smoothed count; excludes thresholds, sources, and area_m2.
     """
     ls = live_state or LIVE_STATE_PLACEHOLDER
     density = ls["density"]
@@ -67,6 +67,7 @@ def serialize_public_zone(
         "level": ls["level"],
         "trend": ls["trend"],
         "density": density,
+        "count": ls.get("count") if ls["level"] != "NO_DATA" else None,
         "updated_at": ls["live_updated_at"],
     }
 

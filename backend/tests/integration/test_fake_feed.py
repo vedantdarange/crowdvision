@@ -18,7 +18,7 @@ _SQUARE = {
 
 _PUBLIC_ZONE_KEYS = {
     "zone_id", "name", "geometry", "centroid",
-    "level", "trend", "density", "updated_at",
+    "level", "trend", "density", "count", "updated_at",
 }
 
 _FULL_ZONE_KEYS = {

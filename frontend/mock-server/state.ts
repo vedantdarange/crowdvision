@@ -33,6 +33,7 @@ export function publicZone(z: ZoneState): PublicZoneState {
     centroid: z.centroid,
     level: z.level,
     trend: z.trend,
+    count: z.level === 'NO_DATA' ? null : z.count,
     density: z.density === null ? null : Math.round(z.density * 10) / 10,
     updated_at: z.live_updated_at,
   };

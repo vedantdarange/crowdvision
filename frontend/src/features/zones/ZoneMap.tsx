@@ -14,6 +14,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { MapPinned } from 'lucide-react';
 import type { PublicZoneState } from '@contract/types';
 import { DensityValue } from '@/components/status/DensityValue';
+import { PeopleCount } from '@/components/status/PeopleCount';
 import { LevelBadge } from '@/components/status/LevelBadge';
 import { mapStyle } from '@/lib/mapStyle';
 
@@ -38,6 +39,21 @@ function prefersReducedMotion(): boolean {
   );
 }
 
+function formatZoneLabel(z: PublicZoneState): string {
+  if (z.level === 'NO_DATA') return z.name;
+  const parts = [z.name];
+  if (z.count != null) {
+    const count = Math.round(z.count);
+    parts.push(
+      `${count.toLocaleString()} ${count === 1 ? 'person' : 'people'}`,
+    );
+  }
+  if (z.density !== null) {
+    parts.push(`${z.density.toFixed(1)}/m²`);
+  }
+  return parts.join(' · ');
+}
+
 function useZoneLayers(zones: PublicZoneState[]) {
   return useMemo(
     () => ({
@@ -48,9 +64,7 @@ function useZoneLayers(zones: PublicZoneState[]) {
         geometry: z.geometry,
         properties: {
           level: z.level,
-          label:
-            z.name +
-            (z.density === null ? '' : ' · ' + z.density.toFixed(1) + '/m²'),
+          label: formatZoneLabel(z),
         },
       })),
     }),
@@ -332,6 +346,7 @@ export default function ZoneMap({
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <LevelBadge level={selectedZone.level} size="sm" />
+                <PeopleCount zone={selectedZone} />
                 {selectedZone.level === 'NO_DATA' ||
                 selectedZone.density === null ? (
                   <span className="text-xs font-medium text-[#555873]">

@@ -320,10 +320,18 @@ it('upserts zones and filters or retracts advisories by id', () => {
     item = notices.data[0] as Advisory;
   queryClient.setQueryData(['zones', 'live'], []);
   updateZone(queryClient, zone);
-  updateZone(queryClient, { ...zone, level: 'CRITICAL' });
+  queryClient.setQueryData(['zones', 'public', zone.zone_id], {
+    state: zone,
+    alternatives: [],
+  });
+  updateZone(queryClient, { ...zone, level: 'CRITICAL', count: 42 });
   expect(queryClient.getQueryData(['zones', 'live'])).toEqual([
-    { ...zone, level: 'CRITICAL' },
+    { ...zone, level: 'CRITICAL', count: 42 },
   ]);
+  expect(
+    queryClient.getQueryData<PublicZoneDetail>(['zones', 'public', zone.zone_id])
+      ?.state.count,
+  ).toBe(42);
   queryClient.setQueryData(['advisories', 'all'], []);
   queryClient.setQueryData(['advisories', 9], []);
   updateAdvisory(queryClient, item.id, { ...item, zone_id: 1 });

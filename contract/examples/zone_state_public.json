@@ -35,5 +35,6 @@
   "level": "NO_DATA",
   "trend": "STEADY",
   "density": null,
+  "count": null,
   "updated_at": null
 }
