@@ -3,6 +3,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceArea,
   ReferenceLine,
   XAxis,
   YAxis,
@@ -42,10 +43,15 @@ const LEVEL_TEXT: Record<Level, string> = {
 const chartConfig = {
   value: {
     label: 'Metric',
-    theme: {
-      light: '#0f766e',
-      dark: '#5eead4',
-    },
+    color: 'var(--chart-1)',
+  },
+  warning: {
+    label: 'Warning threshold',
+    color: 'var(--level-warning)',
+  },
+  critical: {
+    label: 'Critical threshold',
+    color: 'var(--level-critical)',
   },
 } satisfies ChartConfig;
 
@@ -112,14 +118,18 @@ export function ZoneTooltipContent({
         : `${formatDensity(row.density)} people/m² (${row.count ?? '—'} people)`;
 
   return (
-    <div className="grid min-w-36 gap-1 rounded-lg border border-border/60 bg-background px-3 py-2 text-xs shadow-lg">
-      <p className="font-medium text-foreground">
+    <div className="grid min-w-36 gap-1 rounded-lg border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-lg">
+      <p className="font-medium text-popover-foreground">
         {new Date(row.ts).toLocaleTimeString()}
       </p>
-      <p className="tabular-nums font-semibold text-foreground">{metricText}</p>
+      <p className="tabular-nums font-semibold text-popover-foreground">
+        {metricText}
+      </p>
       <p className="text-muted-foreground">
         Level:{' '}
-        <strong className="text-foreground">{LEVEL_TEXT[row.level]}</strong>
+        <strong className="text-popover-foreground">
+          {LEVEL_TEXT[row.level]}
+        </strong>
       </p>
     </div>
   );
@@ -173,80 +183,167 @@ export default function ZoneChart({
     isCount ? 1 : 0.5,
   );
   const yMax = Math.ceil(Math.max(maxData, maxThreshold) * 1.15 * 10) / 10;
+  const warningBandTop =
+    criticalThreshold !== null &&
+    warningThreshold !== null &&
+    criticalThreshold > warningThreshold
+      ? criticalThreshold
+      : yMax;
 
   return (
-    <div className="space-y-2">
-      <ChartContainer config={chartConfig} className="h-64 w-full">
-        <LineChart
-          data={chartData}
-          margin={{ top: 14, right: 20, bottom: 4, left: 4 }}
-        >
-          <CartesianGrid vertical={false} strokeDasharray="3 3" />
-          <XAxis
-            dataKey="timeLabel"
-            tickLine={false}
-            axisLine={false}
-            minTickGap={28}
-            tick={{ fontSize: 11 }}
-          />
-          <YAxis
-            domain={[0, yMax]}
-            tickLine={false}
-            axisLine={false}
-            width={42}
-            tick={{ fontSize: 11 }}
-            tickFormatter={(v: number) => (isCount ? String(v) : v.toFixed(1))}
-          />
-          <ChartTooltip
-            content={<ZoneTooltipContent zone={zone} />}
-            isAnimationActive={false}
-          />
-          {warningThreshold !== null && (
-            <ReferenceLine
-              y={warningThreshold}
-              stroke="#f59e0b"
-              strokeDasharray="4 4"
-              strokeWidth={1.5}
-              ifOverflow="extendDomain"
-              label={{
-                value: `Warning (${warningThreshold})`,
-                position: 'insideTopRight',
-                fill: 'var(--level-warning)',
-                fontSize: 11,
-              }}
+    <div className="space-y-3">
+      <div className="cv-operational p-3 sm:p-4">
+        <ChartContainer config={chartConfig} className="h-64 w-full">
+          <LineChart
+            data={chartData}
+            margin={{ top: 18, right: 24, bottom: 8, left: 4 }}
+          >
+            <CartesianGrid
+              vertical={false}
+              stroke="var(--border)"
+              strokeDasharray="3 3"
+              strokeOpacity={0.7}
             />
+            {warningThreshold !== null && (
+              <ReferenceArea
+                y1={warningThreshold}
+                y2={warningBandTop}
+                fill="var(--level-warning-bg)"
+                fillOpacity={0.45}
+                strokeOpacity={0}
+                ifOverflow="extendDomain"
+              />
+            )}
+            {criticalThreshold !== null && (
+              <ReferenceArea
+                y1={criticalThreshold}
+                y2={yMax}
+                fill="var(--level-critical-bg)"
+                fillOpacity={0.5}
+                strokeOpacity={0}
+                ifOverflow="extendDomain"
+              />
+            )}
+            <XAxis
+              dataKey="timeLabel"
+              tickLine={false}
+              axisLine={false}
+              minTickGap={28}
+              tickMargin={8}
+              tick={{ fontSize: 11 }}
+            />
+            <YAxis
+              domain={[0, yMax]}
+              tickLine={false}
+              axisLine={false}
+              width={46}
+              tickMargin={6}
+              tick={{ fontSize: 11 }}
+              tickFormatter={(v: number) =>
+                isCount ? String(v) : v.toFixed(1)
+              }
+            />
+            <ChartTooltip
+              content={<ZoneTooltipContent zone={zone} />}
+              isAnimationActive={false}
+            />
+            {warningThreshold !== null && (
+              <ReferenceLine
+                y={warningThreshold}
+                stroke="var(--level-warning)"
+                strokeDasharray="4 4"
+                strokeWidth={1.5}
+                ifOverflow="extendDomain"
+                label={{
+                  value: `Warning (${warningThreshold})`,
+                  position: 'insideTopRight',
+                  fill: 'var(--level-warning)',
+                  fontSize: 11,
+                  fontWeight: 600,
+                }}
+              />
+            )}
+            {criticalThreshold !== null && (
+              <ReferenceLine
+                y={criticalThreshold}
+                stroke="var(--level-critical)"
+                strokeDasharray="4 4"
+                strokeWidth={1.5}
+                ifOverflow="extendDomain"
+                label={{
+                  value: `Critical (${criticalThreshold})`,
+                  position: 'insideTopRight',
+                  fill: 'var(--level-critical)',
+                  fontSize: 11,
+                  fontWeight: 600,
+                }}
+              />
+            )}
+            <Line
+              type="linear"
+              dataKey="value"
+              name={isCount ? 'Count' : 'Density'}
+              stroke="var(--color-value)"
+              strokeWidth={2.25}
+              dot={false}
+              activeDot={{
+                r: 4,
+                fill: 'var(--color-value)',
+                stroke: 'var(--surface-operational)',
+                strokeWidth: 2,
+              }}
+              connectNulls={false}
+              isAnimationActive={false}
+            />
+          </LineChart>
+        </ChartContainer>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <div
+          aria-label="Chart legend"
+          className="flex flex-wrap items-center gap-4"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="h-0.5 w-4 rounded-full"
+              style={{ backgroundColor: 'var(--chart-1)' }}
+            />
+            <span>{isCount ? 'Measured count' : 'Measured density'}</span>
+          </span>
+          {warningThreshold !== null && (
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 rounded-xs border"
+                style={{
+                  backgroundColor: 'var(--level-warning-bg)',
+                  borderColor: 'var(--level-warning)',
+                }}
+              />
+              <span>Warning zone</span>
+            </span>
           )}
           {criticalThreshold !== null && (
-            <ReferenceLine
-              y={criticalThreshold}
-              stroke="#ef4444"
-              strokeDasharray="4 4"
-              strokeWidth={1.5}
-              ifOverflow="extendDomain"
-              label={{
-                value: `Critical (${criticalThreshold})`,
-                position: 'insideTopRight',
-                fill: 'var(--level-critical)',
-                fontSize: 11,
-              }}
-            />
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 rounded-xs border"
+                style={{
+                  backgroundColor: 'var(--level-critical-bg)',
+                  borderColor: 'var(--level-critical)',
+                }}
+              />
+              <span>Critical zone</span>
+            </span>
           )}
-          <Line
-            type="monotone"
-            dataKey="value"
-            name={isCount ? 'Count' : 'Density'}
-            stroke="var(--color-value)"
-            strokeWidth={2}
-            dot={false}
-            connectNulls={false}
-            isAnimationActive={false}
-          />
-        </LineChart>
-      </ChartContainer>
-      <p className="text-xs text-muted-foreground">
-        {isCount ? 'People count' : 'Density (people/m²)'} · Showing{' '}
-        {chartData.length} point{chartData.length === 1 ? '' : 's'} (max 300)
-      </p>
+        </div>
+        <p>
+          {isCount ? 'People count' : 'Density (people/m²)'} · Showing{' '}
+          {chartData.length} point{chartData.length === 1 ? '' : 's'} (max 300)
+        </p>
+      </div>
     </div>
   );
 }

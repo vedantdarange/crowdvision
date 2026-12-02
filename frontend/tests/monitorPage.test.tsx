@@ -24,6 +24,7 @@ import configFixture from '../../contract/examples/config.json';
 import frameResultFixture from '../../contract/examples/frame_result.json';
 import { queryKeys as k } from '@/lib/queryKeys';
 import { updatePoliceZone } from '@/features/police/data';
+import { useConnection } from '@/features/realtime/RealtimeProvider';
 import { useFrameStreamer } from '@/features/monitor/useFrameStreamer';
 import {
   claimActiveStream,
@@ -544,5 +545,48 @@ describe('MonitorPage & SourcePicker (F4b)', () => {
         })
       ).violations,
     ).toEqual([]);
+  });
+
+  it('shows source/stream header state, last result timestamp, idle/paused frame cues, and Reset layout button', async () => {
+    const user = userEvent.setup();
+    useConnection.setState({ status: 'connected' });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:demo-video');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    const { client } = setupEnvironment();
+    renderMonitor(client);
+
+    const preview = await screen.findByRole('region', {
+      name: 'Live video feed',
+    });
+    expect(within(preview).getByText('Main Gate camera')).toBeVisible();
+    expect(within(preview).getByText('Idle')).toBeVisible();
+    expect(within(preview).getByText('No results yet')).toBeVisible();
+    expect(within(preview).getByText('Webcam preview idle')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: /Reset layout/i }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Video file/i }));
+    expect(within(preview).getByText('No video file loaded')).toBeVisible();
+
+    await user.upload(
+      screen.getByLabelText('Select video file'),
+      new File(['video'], 'crowd.mp4', { type: 'video/mp4' }),
+    );
+    expect(within(preview).getByText('Paused')).toBeVisible();
+    expect(within(preview).getByText('Video paused')).toBeVisible();
+
+    act(() => {
+      useMonitorStore.setState({
+        lastResultAt: Date.now(),
+      });
+      useConnection.setState({ status: 'reconnecting' });
+    });
+    expect(
+      within(preview).getAllByText('Disconnected').length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(within(preview).getByText(/Last result/i)).toBeVisible();
+    useConnection.setState({ status: 'reconnecting' });
   });
 });

@@ -21,6 +21,7 @@ export default function ReportPinMap({
   report: Report;
 }) {
   const ref = useRef<MapRef>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -67,6 +68,24 @@ export default function ReportPinMap({
     });
   }, [loaded, report.lat, report.lng]);
 
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const handleResize = () => {
+      ref.current?.resize();
+    };
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(handleResize)
+        : null;
+    observer?.observe(container);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [loaded]);
+
   if (failed) {
     return (
       <p className="text-muted-foreground p-4 text-sm">
@@ -77,60 +96,65 @@ export default function ReportPinMap({
   }
 
   return (
-    <Map
-      ref={ref}
-      initialViewState={{
-        longitude: report.lng,
-        latitude: report.lat,
-        zoom: 17,
-      }}
-      mapStyle={mapStyle}
-      attributionControl={false}
-      onLoad={() => setLoaded(true)}
-      onError={() => setFailed(true)}
-    >
-      <AttributionControl position="top-right" compact={false} />
-      <Source id="report-zones" type="geojson" data={zonesGeoJson}>
-        <Layer
-          id="report-zone-fill"
-          type="fill"
-          paint={{ 'fill-color': '#0f766e', 'fill-opacity': 0.18 }}
-        />
-        <Layer
-          id="report-zone-line"
-          type="line"
-          paint={{ 'line-color': '#0f766e', 'line-width': 2 }}
-        />
-      </Source>
-      <Source id="report-pin" type="geojson" data={pinGeoJson}>
-        <Layer
-          id="report-pin-circle"
-          type="circle"
-          paint={{
-            'circle-radius': 9,
-            'circle-color': [
-              'match',
-              ['get', 'kind'],
-              'SOS',
-              '#dc2626',
-              '#0284c7',
-            ],
-            'circle-stroke-color': '#ffffff',
-            'circle-stroke-width': 3,
-          }}
-        />
-        <Layer
-          id="report-pin-label"
-          type="symbol"
-          layout={{
-            'text-field': ['get', 'label'],
-            'text-size': 12,
-            'text-font': ['Noto Sans Regular'],
-            'text-offset': [0, 1.5],
-          }}
-          paint={{ 'text-halo-color': '#ffffff', 'text-halo-width': 2 }}
-        />
-      </Source>
-    </Map>
+    <div ref={containerRef} className="h-full w-full">
+      <Map
+        ref={ref}
+        initialViewState={{
+          longitude: report.lng,
+          latitude: report.lat,
+          zoom: 17,
+        }}
+        mapStyle={mapStyle}
+        attributionControl={false}
+        onLoad={() => {
+          setLoaded(true);
+          ref.current?.resize();
+        }}
+        onError={() => setFailed(true)}
+      >
+        <AttributionControl position="top-right" compact={false} />
+        <Source id="report-zones" type="geojson" data={zonesGeoJson}>
+          <Layer
+            id="report-zone-fill"
+            type="fill"
+            paint={{ 'fill-color': '#3b3570', 'fill-opacity': 0.16 }}
+          />
+          <Layer
+            id="report-zone-line"
+            type="line"
+            paint={{ 'line-color': '#262339', 'line-width': 2 }}
+          />
+        </Source>
+        <Source id="report-pin" type="geojson" data={pinGeoJson}>
+          <Layer
+            id="report-pin-circle"
+            type="circle"
+            paint={{
+              'circle-radius': 9,
+              'circle-color': [
+                'match',
+                ['get', 'kind'],
+                'SOS',
+                '#b91c1c',
+                '#3b3570',
+              ],
+              'circle-stroke-color': '#ffffff',
+              'circle-stroke-width': 3,
+            }}
+          />
+          <Layer
+            id="report-pin-label"
+            type="symbol"
+            layout={{
+              'text-field': ['get', 'label'],
+              'text-size': 12,
+              'text-font': ['Noto Sans Regular'],
+              'text-offset': [0, 1.5],
+            }}
+            paint={{ 'text-halo-color': '#ffffff', 'text-halo-width': 2 }}
+          />
+        </Source>
+      </Map>
+    </div>
   );
 }

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -12,6 +12,7 @@ import advisoriesFixture from '../../contract/examples/advisories.json';
 import { queryKeys as k } from '@/lib/queryKeys';
 import { updatePoliceZone, useSeries } from '@/features/police/data';
 import { Dashboard } from '@/features/police/Dashboard';
+import { useConnection } from '@/features/realtime/RealtimeProvider';
 import ZoneChart, { ZoneTooltipContent } from '@/features/zones/ZoneChart';
 import { PoliceZoneDetail } from '@/features/zones/PoliceZoneDetail';
 
@@ -27,14 +28,29 @@ function makeClient() {
   });
 }
 
-describe('ZoneChart & PoliceZoneDetail (F4b)', () => {
+describe('ZoneChart & PoliceZoneDetail (F4b / Phase 6A)', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 640,
+      height: 256,
+      top: 0,
+      left: 0,
+      right: 640,
+      bottom: 256,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+  });
+
   afterEach(() => {
     useSeries.setState({ zones: {} });
+    useConnection.setState({ status: 'reconnecting' });
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it('uses density thresholds in DENSITY mode and count thresholds in COUNT mode, capped at 300 points', () => {
+  it('uses density thresholds in DENSITY mode and count thresholds in COUNT mode, capped at 300 points, with theme tokens and threshold bands', () => {
     const densityZone: ZoneState = {
       ...zones[2]!,
       mode: 'DENSITY',
@@ -55,21 +71,68 @@ describe('ZoneChart & PoliceZoneDetail (F4b)', () => {
       level: 'SAFE' as const,
     }));
 
-    const { rerender } = render(
+    const { container, rerender } = render(
       <ZoneChart zone={densityZone} points={manyPoints} />,
     );
     expect(screen.getByText(/Warning \(2\.5\)/)).toBeInTheDocument();
     expect(screen.getByText(/Critical \(3\.8\)/)).toBeInTheDocument();
     expect(screen.getByText(/Showing 300 points \(max 300\)/)).toBeVisible();
+    expect(screen.getByText('Measured density')).toBeVisible();
+    expect(screen.getByText('Warning zone')).toBeVisible();
+    expect(screen.getByText('Critical zone')).toBeVisible();
+
+    const styleTag = container.querySelector('[data-chart] style');
+    expect(styleTag?.textContent).toContain('var(--chart-1)');
+    expect(styleTag?.textContent).not.toContain('#0f766e');
+    expect(styleTag?.textContent).not.toContain('#5eead4');
+    expect(container.innerHTML).not.toContain('#f59e0b');
+    expect(container.innerHTML).not.toContain('#ef4444');
+    expect(
+      container.querySelectorAll('.recharts-reference-area').length,
+    ).toBeGreaterThanOrEqual(2);
 
     rerender(<ZoneChart zone={countZone} points={manyPoints} />);
     expect(screen.getByText(/Warning \(7\)/)).toBeInTheDocument();
     expect(screen.getByText(/Critical \(11\)/)).toBeInTheDocument();
     expect(screen.getByText(/People count/)).toBeVisible();
+    expect(screen.getByText('Measured count')).toBeVisible();
   });
 
-  it('renders tooltip with metric and level text in both DENSITY and COUNT modes', () => {
-    const { rerender } = render(
+  it('preserves missing-data gaps without curve overshoot or interpolation', () => {
+    const gapPoints = [
+      {
+        ts: '2026-11-24T10:00:00Z',
+        count: 2,
+        density: 0.5,
+        level: 'SAFE' as const,
+      },
+      {
+        ts: '2026-11-24T10:01:00Z',
+        count: null,
+        density: null,
+        level: 'NO_DATA' as const,
+      },
+      {
+        ts: '2026-11-24T10:02:00Z',
+        count: 6,
+        density: 1.5,
+        level: 'SAFE' as const,
+      },
+    ];
+    const { container } = render(
+      <ZoneChart zone={zones[2]!} points={gapPoints} />,
+    );
+    const linePath = container.querySelector(
+      '.recharts-line-curve',
+    ) as SVGPathElement | null;
+    expect(linePath).not.toBeNull();
+    // Two disjoint line segments (two "M" move commands) when null gap breaks the series.
+    const d = linePath?.getAttribute('d') ?? '';
+    expect(d.match(/M/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('renders popover-styled tooltip with metric and level text in both DENSITY and COUNT modes', () => {
+    const { container, rerender } = render(
       <ZoneTooltipContent
         active
         zone={zones[2]!}
@@ -89,6 +152,10 @@ describe('ZoneChart & PoliceZoneDetail (F4b)', () => {
     );
     expect(screen.getByText(/4\.2 people\/m²/)).toBeVisible();
     expect(screen.getByText('Critical')).toBeVisible();
+    expect(container.firstElementChild?.className).toContain('bg-popover');
+    expect(container.firstElementChild?.className).toContain(
+      'text-popover-foreground',
+    );
 
     rerender(
       <ZoneTooltipContent
@@ -114,6 +181,7 @@ describe('ZoneChart & PoliceZoneDetail (F4b)', () => {
 
   it('shows skeleton while history loads, switches bucket_s across 30 min (10), 2 h (60), and 24 h (300), and retries on error', async () => {
     const user = userEvent.setup();
+    useConnection.setState({ status: 'connected' });
     const zone: ZoneState = {
       ...zones[2]!,
       level: 'WARNING',
@@ -160,6 +228,9 @@ describe('ZoneChart & PoliceZoneDetail (F4b)', () => {
         if (url.includes('/zones/3')) {
           return Response.json({ data: zone });
         }
+        if (url.includes('/config')) {
+          return Response.json({ data: { stale_after_s: 15 } });
+        }
         return Response.json({ data: [] });
       }),
     );
@@ -201,14 +272,29 @@ describe('ZoneChart & PoliceZoneDetail (F4b)', () => {
     expect(screen.getByText('Warning')).toBeVisible();
     expect(screen.getByText('Rising')).toBeVisible();
     expect(screen.getByText('ONLINE')).toBeVisible();
+    expect(screen.getByText('1/1 sources online')).toBeVisible();
     expect(screen.getByText(/Last frame/)).toBeVisible();
     expect(screen.getByText(advisories[0]!.title)).toBeVisible();
+
+    const readingsRegion = screen.getByRole('region', {
+      name: 'Live zone readings',
+    });
+    expect(within(readingsRegion).getByText(/Updated/i)).toBeInTheDocument();
+    const meter = within(readingsRegion).getByRole('meter');
+    expect(meter).toHaveAttribute('aria-valuenow', '3.4');
+
+    const rangeBtn30m = screen.getByRole('button', { name: '30 min' });
+    expect(rangeBtn30m).toHaveAttribute('aria-pressed', 'true');
 
     await waitFor(() =>
       expect(historyCalls.some((u) => u.includes('bucket_s=10'))).toBe(true),
     );
 
     await user.click(screen.getByRole('button', { name: '2 h' }));
+    expect(screen.getByRole('button', { name: '2 h' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await waitFor(() =>
       expect(historyCalls.some((u) => u.includes('bucket_s=60'))).toBe(true),
     );
@@ -248,7 +334,7 @@ describe('ZoneChart & PoliceZoneDetail (F4b)', () => {
     ).toEqual([]);
   });
 
-  it('shows empty state when both history and live series are empty', async () => {
+  it('shows empty state when both history and live series are empty and distinguishes all-offline vs no-sources-configured', async () => {
     const zone = zones[0]!;
     vi.stubGlobal(
       'fetch',
@@ -256,6 +342,9 @@ describe('ZoneChart & PoliceZoneDetail (F4b)', () => {
         const url = String(input);
         if (url.includes('/history')) return Response.json({ data: [] });
         if (url.includes('/advisories')) return Response.json({ data: [] });
+        if (url.includes('/config')) {
+          return Response.json({ data: { stale_after_s: 15 } });
+        }
         return Response.json({ data: zone });
       }),
     );
@@ -283,10 +372,16 @@ describe('ZoneChart & PoliceZoneDetail (F4b)', () => {
 
     expect(await screen.findByText('No history samples yet')).toBeVisible();
     expect(screen.getByText('OFFLINE')).toBeVisible();
+    expect(screen.getByText('All sources offline (0/1 online)')).toBeVisible();
     expect(screen.getByText('Last frame: never')).toBeVisible();
     expect(
       screen.getByText('No active advisories for this zone.'),
     ).toBeVisible();
+
+    act(() => {
+      updatePoliceZone(client, { ...zone, sources: [] });
+    });
+    expect(await screen.findByText('No sources configured')).toBeVisible();
   });
 
   it('links dashboard zone cards to /police/zones/:id', async () => {
@@ -313,5 +408,8 @@ describe('ZoneChart & PoliceZoneDetail (F4b)', () => {
     expect(
       links.some((l) => l.getAttribute('href') === '/police/zones/1'),
     ).toBe(true);
+    expect(
+      within(article).getByRole('link', { name: 'View live chart' }),
+    ).toHaveAttribute('href', '/police/zones/1');
   });
 });

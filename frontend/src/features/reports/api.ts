@@ -5,7 +5,6 @@ import {
   useSuspenseQuery,
   type QueryClient,
 } from '@tanstack/react-query';
-import { toast } from 'sonner';
 import type {
   ApiList,
   ApiOne,
@@ -16,6 +15,11 @@ import type {
 } from '@contract/types';
 import { apiClient, ApiRequestError } from '@/lib/apiClient';
 import { queryKeys as k } from '@/lib/queryKeys';
+import {
+  rejectPendingToast,
+  resolvePendingToast,
+  startPendingToast,
+} from '@/lib/toast';
 import { useSession } from '@/features/auth';
 
 export type ReportFilters = {
@@ -207,6 +211,9 @@ export function useReviewReport() {
       ).data;
     },
     onMutate: async ({ report, status, review_note }) => {
+      const toastId = startPendingToast(
+        `${status === 'VERIFIED' ? 'Verifying' : 'Dismissing'} report #${report.id}...`,
+      );
       await client.cancelQueries({ queryKey: ['reports'] });
       const reviewer = useSession.getState().user;
       const pages = client.getQueriesData<ApiList<Report>>({
@@ -230,6 +237,7 @@ export function useReviewReport() {
       }
 
       return {
+        toastId,
         report,
         bannerBefore,
         bannerOptimistic: client.getQueryData<Report[]>(['reports', 'banner']),
@@ -255,7 +263,8 @@ export function useReviewReport() {
           client.setQueryData(['reports', 'banner'], snapshot.bannerBefore);
         }
       }
-      toast.error(
+      rejectPendingToast(
+        snapshot?.toastId,
         error instanceof ApiRequestError &&
           error.status === 409 &&
           error.code === 'INVALID_TRANSITION'
@@ -265,9 +274,13 @@ export function useReviewReport() {
             : 'Could not update report.',
       );
     },
-    onSuccess: (updated) => {
+    onSuccess: (updated, _vars, snapshot) => {
       if (sameSession()) {
         updateReportInCache(client, updated);
+        resolvePendingToast(
+          snapshot?.toastId,
+          `Report #${updated.id} ${updated.status === 'VERIFIED' ? 'verified' : 'dismissed'}.`,
+        );
       }
     },
     onSettled: () => {

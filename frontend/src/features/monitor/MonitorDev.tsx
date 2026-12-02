@@ -5,7 +5,21 @@
  * against the mock server's synthetic frame:result.
  */
 import { useCallback, useState } from 'react';
+import {
+  Camera,
+  Film,
+  Pause,
+  Play,
+  Repeat,
+  RotateCcw,
+  Square,
+  TriangleAlert,
+} from 'lucide-react';
 import { useConfig } from '@/features/zones/api';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useWebcam } from './useWebcam';
 import { useVideoFile } from './useVideoFile';
 import { useFrameStreamer } from './useFrameStreamer';
@@ -51,157 +65,180 @@ export function MonitorDev() {
     mode === 'webcam' ? webcam.videoRef : videoFile.videoRef;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-4">
-      <h1 className="text-xl font-bold">Monitor Dev Harness</h1>
-      <p className="text-sm text-muted-foreground">
-        Dev-only page. Exercise camera and video hooks with the mock server.
-      </p>
+    <section className="mx-auto max-w-4xl space-y-5 p-4">
+      <header className="space-y-1">
+        <h1 className="text-2xl font-bold">Monitor Dev Harness</h1>
+        <p className="text-sm text-muted-foreground">
+          Dev-only page. Exercise camera and video hooks with the mock server.
+        </p>
+      </header>
 
-      <div className="flex items-center gap-2">
-        <label htmlFor="source-id" className="text-sm font-medium">
-          Source ID
-        </label>
-        <input
-          id="source-id"
-          type="number"
-          min={1}
-          value={sourceId}
-          onChange={(e) => setSourceId(Math.max(1, Number(e.target.value)))}
-          className="w-24 rounded border bg-background px-2 py-1 text-sm"
-        />
-      </div>
+      <div className="cv-panel space-y-4 p-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-28 space-y-1.5">
+            <Label htmlFor="source-id">Source ID</Label>
+            <Input
+              id="source-id"
+              type="number"
+              min={1}
+              value={sourceId}
+              onChange={(e) => setSourceId(Math.max(1, Number(e.target.value)))}
+            />
+          </div>
 
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            setStreaming(false);
-            videoFile.unload();
-            setMode('webcam');
-            webcam.start();
-          }}
-          className="rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
-        >
-          Webcam
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setStreaming(false);
-            webcam.stop();
-            setMode('video');
-          }}
-          className="rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
-        >
-          Video File
-        </button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant={mode === 'webcam' ? 'default' : 'outline'}
+              onClick={() => {
+                setStreaming(false);
+                videoFile.unload();
+                setMode('webcam');
+                webcam.start();
+              }}
+            >
+              <Camera aria-hidden="true" />
+              Webcam
+            </Button>
+            <Button
+              type="button"
+              variant={mode === 'video' ? 'default' : 'outline'}
+              onClick={() => {
+                setStreaming(false);
+                webcam.stop();
+                setMode('video');
+              }}
+            >
+              <Film aria-hidden="true" />
+              Video File
+            </Button>
+            {mode && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setStreaming(false);
+                  streamer.stop();
+                  webcam.stop();
+                  videoFile.unload();
+                  setMode(null);
+                }}
+              >
+                <RotateCcw aria-hidden="true" />
+                Reset
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {webcam.errorMessage && (
+          <Alert variant="critical" role="alert">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>{webcam.errorMessage}</AlertDescription>
+          </Alert>
+        )}
+        {streamer.state === 'in-use' && (
+          <Alert variant="warning" role="alert">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>
+              This source is already being streamed elsewhere
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {mode === 'video' && (
+          <div className="cv-inset flex flex-wrap items-center gap-3 p-3">
+            <Label htmlFor="video-file-input">Select video</Label>
+            <input
+              id="video-file-input"
+              type="file"
+              accept="video/*"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) videoFile.loadFile(file);
+              }}
+              className="text-sm file:mr-3 file:min-h-11 file:rounded-md file:border file:border-border file:bg-card file:px-3 file:py-2 file:text-sm file:font-medium"
+            />
+            {videoFile.loaded && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={videoFile.playing ? videoFile.pause : videoFile.play}
+                >
+                  {videoFile.playing ? (
+                    <>
+                      <Pause aria-hidden="true" />
+                      Pause
+                    </>
+                  ) : (
+                    <>
+                      <Play aria-hidden="true" />
+                      Play
+                    </>
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-pressed={videoFile.loop}
+                  onClick={videoFile.toggleLoop}
+                >
+                  <Repeat aria-hidden="true" />
+                  Loop: {videoFile.loop ? 'ON' : 'OFF'}
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+
         {mode && (
-          <button
-            type="button"
-            onClick={() => {
-              setStreaming(false);
-              streamer.stop();
-              webcam.stop();
-              videoFile.unload();
-              setMode(null);
-            }}
-            className="rounded bg-secondary px-3 py-1.5 text-sm font-medium text-secondary-foreground"
+          <div
+            key={mode}
+            className="relative mx-auto w-full max-w-[640px] overflow-hidden rounded-xl border border-border bg-black"
           >
-            Reset
-          </button>
+            <video
+              ref={attachVideoRef}
+              autoPlay
+              playsInline
+              muted
+              className="aspect-video w-full object-contain"
+            />
+            <DetectionOverlay
+              videoRef={activeVideoRef}
+              lastResult={streamer.lastResult}
+              resultTimestamp={streamer.lastResultAt}
+            />
+          </div>
+        )}
+
+        {mode && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              onClick={() => setStreaming(true)}
+              disabled={streaming || streamer.state === 'in-use'}
+            >
+              <Play aria-hidden="true" />
+              Start Streaming
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                setStreaming(false);
+                streamer.stop();
+              }}
+              disabled={!streaming}
+            >
+              <Square aria-hidden="true" />
+              Stop Streaming
+            </Button>
+          </div>
         )}
       </div>
-
-      {webcam.errorMessage && (
-        <p role="alert" className="text-sm font-medium text-critical">
-          {webcam.errorMessage}
-        </p>
-      )}
-      {streamer.state === 'in-use' && (
-        <p role="alert" className="text-sm font-medium text-warning">
-          This source is already being streamed elsewhere
-        </p>
-      )}
-
-      {mode === 'video' && (
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-sm font-medium" htmlFor="video-file-input">
-            Select video
-          </label>
-          <input
-            id="video-file-input"
-            type="file"
-            accept="video/*"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) videoFile.loadFile(file);
-            }}
-            className="text-sm"
-          />
-          {videoFile.loaded && (
-            <>
-              <button
-                type="button"
-                onClick={videoFile.playing ? videoFile.pause : videoFile.play}
-                className="rounded bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground"
-              >
-                {videoFile.playing ? 'Pause' : 'Play'}
-              </button>
-              <button
-                type="button"
-                onClick={videoFile.toggleLoop}
-                className="rounded bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground"
-              >
-                Loop: {videoFile.loop ? 'ON' : 'OFF'}
-              </button>
-            </>
-          )}
-        </div>
-      )}
-
-      {mode && (
-        <div
-          key={mode}
-          className="relative mx-auto w-full max-w-[640px] overflow-hidden rounded-lg bg-black"
-        >
-          <video
-            ref={attachVideoRef}
-            autoPlay
-            playsInline
-            muted
-            className="aspect-video w-full object-contain"
-          />
-          <DetectionOverlay
-            videoRef={activeVideoRef}
-            lastResult={streamer.lastResult}
-            resultTimestamp={streamer.lastResultAt}
-          />
-        </div>
-      )}
-
-      {mode && (
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setStreaming(true)}
-            disabled={streaming || streamer.state === 'in-use'}
-            className="rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
-          >
-            Start Streaming
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setStreaming(false);
-              streamer.stop();
-            }}
-            disabled={!streaming}
-            className="rounded bg-destructive px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-          >
-            Stop Streaming
-          </button>
-        </div>
-      )}
 
       <MonitorHud
         lastResult={streamer.lastResult}
@@ -210,9 +247,9 @@ export function MonitorDev() {
         drops={streamer.drops}
       />
 
-      <details className="text-xs">
-        <summary>Debug state</summary>
-        <pre className="mt-1 overflow-auto rounded bg-muted p-2">
+      <details className="cv-inset p-3 text-xs">
+        <summary className="cursor-pointer font-medium">Debug state</summary>
+        <pre className="mt-2 overflow-auto rounded bg-card p-2">
           {JSON.stringify(
             {
               mode,
@@ -230,6 +267,6 @@ export function MonitorDev() {
           )}
         </pre>
       </details>
-    </div>
+    </section>
   );
 }

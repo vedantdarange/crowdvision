@@ -4,11 +4,23 @@ import { QueryErrorResetBoundary } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Camera, Film, Plus, Radio, WifiOff } from 'lucide-react';
-import { toast } from 'sonner';
+import {
+  Camera,
+  Film,
+  Plus,
+  Radio,
+  TriangleAlert,
+  WifiOff,
+} from 'lucide-react';
 import type { SourceInfo, SourceKind, ZoneState } from '@contract/types';
 import { ApiRequestError } from '@/lib/apiClient';
+import {
+  rejectPendingToast,
+  resolvePendingToast,
+  startPendingToast,
+} from '@/lib/toast';
 import { useCreateSource, useSources } from '@/features/police/data';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -39,8 +51,10 @@ function SourceStatusChip({ status }: { status: SourceInfo['status'] }) {
   const online = status === 'ONLINE';
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold ${
-        online ? 'bg-safe-bg text-safe' : 'bg-no-data-bg text-no-data'
+      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold ${
+        online
+          ? 'border-safe/30 bg-safe-bg text-safe'
+          : 'border-no-data/30 bg-no-data-bg text-no-data'
       }`}
     >
       {online ? (
@@ -103,13 +117,14 @@ function SourceListSection({
   const formOpen = showCreate || activeSources.length === 0;
 
   async function onSubmit(values: CreateSourceValues) {
+    const toastId = startPendingToast('Creating source...');
     try {
       const created = await createSource.mutateAsync({
         zone_id: zoneId,
         name: values.name.trim(),
         kind: values.kind,
       });
-      toast.success(`Source "${created.name}" created`);
+      resolvePendingToast(toastId, `Source "${created.name}" created`);
       reset({ name: '', kind: values.kind });
       setShowCreate(false);
       onSelectSource(created);
@@ -124,14 +139,17 @@ function SourceListSection({
               mapped = true;
             }
           }
-          if (mapped) return;
+          if (mapped) {
+            rejectPendingToast(toastId, 'Check the highlighted source fields.');
+            return;
+          }
         }
         setError('root', { message: error.message });
-        toast.error(error.message);
+        rejectPendingToast(toastId, error.message);
       } else {
-        setError('root', {
-          message: 'Could not create source. Please try again.',
-        });
+        const fallbackMessage = 'Could not create source. Please try again.';
+        setError('root', { message: fallbackMessage });
+        rejectPendingToast(toastId, fallbackMessage);
       }
     }
   }
@@ -150,7 +168,7 @@ function SourceListSection({
               const next = activeSources.find((s) => s.id === id) ?? null;
               onSelectSource(next);
             }}
-            className="block h-11 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+            className="block h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
           >
             {activeSources.length === 0 ? (
               <option value="">No sources in this zone yet</option>
@@ -179,7 +197,7 @@ function SourceListSection({
       </div>
 
       {selectedSource && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs">
+        <div className="cv-inset flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 text-xs">
           <span className="inline-flex items-center gap-1.5 font-medium">
             {selectedSource.kind === 'WEBCAM' ? (
               <Camera aria-hidden="true" size={14} />
@@ -203,10 +221,10 @@ function SourceListSection({
         <form
           noValidate
           onSubmit={handleSubmit(onSubmit)}
-          className="space-y-3 rounded-lg border bg-card/80 p-3"
+          className="cv-inset space-y-3 p-3.5"
           aria-label="Create new source"
         >
-          <p className="text-sm font-medium">
+          <p className="text-sm font-semibold">
             {activeSources.length === 0
               ? 'No sources yet — create one for this zone'
               : 'Add a source to this zone'}
@@ -227,7 +245,7 @@ function SourceListSection({
                 <p
                   id="new-source-name-error"
                   role="alert"
-                  className="text-xs font-medium text-destructive"
+                  className="text-xs font-medium text-critical"
                 >
                   {errors.name.message}
                 </p>
@@ -243,7 +261,7 @@ function SourceListSection({
                   errors.kind ? 'new-source-kind-error' : undefined
                 }
                 {...register('kind')}
-                className="block h-11 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                className="block h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <option value="WEBCAM">Webcam</option>
                 <option value="VIDEO_FILE">Video file</option>
@@ -252,7 +270,7 @@ function SourceListSection({
                 <p
                   id="new-source-kind-error"
                   role="alert"
-                  className="text-xs font-medium text-destructive"
+                  className="text-xs font-medium text-critical"
                 >
                   {errors.kind.message}
                 </p>
@@ -266,14 +284,20 @@ function SourceListSection({
           </p>
 
           {errors.root && (
-            <p role="alert" className="text-xs font-medium text-destructive">
-              {errors.root.message}
-            </p>
+            <Alert variant="critical" role="alert">
+              <TriangleAlert aria-hidden="true" />
+              <AlertDescription>{errors.root.message}</AlertDescription>
+            </Alert>
           )}
 
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" className="min-h-11" disabled={isSubmitting}>
-              {isSubmitting ? 'Creating…' : 'Create source'}
+            <Button
+              type="submit"
+              className="min-h-11"
+              pending={isSubmitting}
+              pendingText="Creating…"
+            >
+              Create source
             </Button>
           </div>
         </form>
@@ -300,7 +324,7 @@ export function SourcePicker({
           value={selectedZoneId ? String(selectedZoneId) : ''}
           disabled={disabled || zones.length === 0}
           onChange={(e) => onSelectZone(Number(e.target.value))}
-          className="block h-11 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+          className="block h-11 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
         >
           {zones.length === 0 ? (
             <option value="">No active zones</option>
@@ -321,19 +345,24 @@ export function SourcePicker({
               resetKeys={[selectedZoneId]}
               onReset={reset}
               fallbackRender={({ resetErrorBoundary }) => (
-                <div
+                <Alert
+                  variant="critical"
                   role="alert"
-                  className="space-y-2 rounded-lg border p-3 text-sm"
+                  className="items-center justify-between"
                 >
-                  <p>Could not load sources for this zone.</p>
+                  <TriangleAlert aria-hidden="true" />
+                  <AlertDescription className="flex-1">
+                    Could not load sources for this zone.
+                  </AlertDescription>
                   <Button
                     type="button"
                     variant="outline"
+                    size="sm"
                     onClick={resetErrorBoundary}
                   >
                     Retry
                   </Button>
-                </div>
+                </Alert>
               )}
             >
               <Suspense

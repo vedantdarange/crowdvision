@@ -5,7 +5,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import {
   Camera,
-  Loader2,
+  CheckCircle2,
   Pencil,
   Plus,
   PowerOff,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { SourceInfo, ZoneState } from '@contract/types';
 import { EmptyState } from '@/components/EmptyState';
+import { TableSkeleton } from '@/components/PageSkeletons';
 import { SuspenseBoundary } from '@/components/SuspenseBoundary';
 import { Button } from '@/components/ui/button';
 import {
@@ -44,6 +45,8 @@ import {
   useDisableAdminSource,
   useUpdateAdminSource,
 } from './api';
+
+type SourceActiveFilter = 'all' | 'active' | 'disabled';
 
 const COVERAGE_HELPER =
   'the area your camera actually sees; smaller than the zone is fine';
@@ -78,6 +81,54 @@ const editSourceSchema = z.object({
 
 type EditSourceInputValues = z.input<typeof editSourceSchema>;
 type EditSourceValues = z.output<typeof editSourceSchema>;
+
+function SourceActiveBadge({ active }: { active: boolean }) {
+  return active ? (
+    <span className="bg-safe-bg text-safe border-safe/30 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
+      <CheckCircle2 size={12} aria-hidden />
+      Active
+    </span>
+  ) : (
+    <span className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
+      <PowerOff size={12} aria-hidden />
+      Disabled
+    </span>
+  );
+}
+
+function SourceHealthBadge({ status }: { status: SourceInfo['status'] }) {
+  return status === 'ONLINE' ? (
+    <span className="bg-safe-bg text-safe border-safe/30 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
+      <Radio size={12} aria-hidden />
+      Online
+    </span>
+  ) : (
+    <span className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
+      <WifiOff size={12} aria-hidden />
+      Offline
+    </span>
+  );
+}
+
+function SourceFreshness({ lastFrameAt }: { lastFrameAt: string | null }) {
+  if (!lastFrameAt) {
+    return <span className="text-muted-foreground text-xs">No frames yet</span>;
+  }
+  return <Age ts={lastFrameAt} />;
+}
+
+function SourceKindLabel({ kind }: { kind: SourceInfo['kind'] }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {kind === 'WEBCAM' ? (
+        <Camera size={14} aria-hidden />
+      ) : (
+        <Video size={14} aria-hidden />
+      )}
+      <span>{kind === 'WEBCAM' ? 'Webcam' : 'Video file'}</span>
+    </span>
+  );
+}
 
 function CreateSourceForm({
   zones,
@@ -161,17 +212,27 @@ function CreateSourceForm({
         coverage_area_m2: Math.round(zone.area_m2 * 10) / 10,
       });
     } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 422) {
-        const covErr = error.details?.coverage_area_m2;
-        if (Array.isArray(covErr) && typeof covErr[0] === 'string') {
-          setError('coverage_area_m2', { message: covErr[0] });
-          return;
-        }
-        const nameErr = error.details?.name;
+      if (
+        error instanceof ApiRequestError &&
+        error.status === 422 &&
+        error.details
+      ) {
+        let mapped = false;
+        const nameErr = error.details.name;
         if (Array.isArray(nameErr) && typeof nameErr[0] === 'string') {
-          setError('name', { message: nameErr[0] });
-          return;
+          setError('name', { message: nameErr[0] }, { shouldFocus: !mapped });
+          mapped = true;
         }
+        const covErr = error.details.coverage_area_m2;
+        if (Array.isArray(covErr) && typeof covErr[0] === 'string') {
+          setError(
+            'coverage_area_m2',
+            { message: covErr[0] },
+            { shouldFocus: !mapped },
+          );
+          mapped = true;
+        }
+        if (mapped) return;
       }
       setError('root', {
         message:
@@ -179,6 +240,8 @@ function CreateSourceForm({
       });
     }
   }
+
+  const isCreating = isSubmitting || createMutation.isPending;
 
   return (
     <form
@@ -197,6 +260,7 @@ function CreateSourceForm({
             render={({ field }) => (
               <select
                 id="admin-src-zone"
+                aria-invalid={Boolean(errors.zone_id)}
                 value={String(field.value)}
                 onChange={(e) => field.onChange(Number(e.target.value))}
               >
@@ -281,19 +345,11 @@ function CreateSourceForm({
         <Button
           type="submit"
           className="min-h-11 gap-2"
-          disabled={isSubmitting || createMutation.isPending}
+          pending={isCreating}
+          pendingText="Adding source..."
         >
-          {isSubmitting || createMutation.isPending ? (
-            <>
-              <Loader2 size={16} className="animate-spin" aria-hidden />
-              Adding source...
-            </>
-          ) : (
-            <>
-              <Plus size={16} aria-hidden />
-              Add source
-            </>
-          )}
+          <Plus size={16} aria-hidden />
+          Add source
         </Button>
       </div>
     </form>
@@ -329,6 +385,7 @@ function EditSourceDialog({
   });
 
   const maxCoverage = zoneAreaM2 * 2;
+  const isUpdating = isSubmitting || updateMutation.isPending;
 
   async function onSubmit(values: EditSourceValues) {
     if (values.coverage_area_m2 > maxCoverage) {
@@ -350,12 +407,27 @@ function EditSourceDialog({
       });
       close();
     } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 422) {
-        const covErr = error.details?.coverage_area_m2;
-        if (Array.isArray(covErr) && typeof covErr[0] === 'string') {
-          setError('coverage_area_m2', { message: covErr[0] });
-          return;
+      if (
+        error instanceof ApiRequestError &&
+        error.status === 422 &&
+        error.details
+      ) {
+        let mapped = false;
+        const nameErr = error.details.name;
+        if (Array.isArray(nameErr) && typeof nameErr[0] === 'string') {
+          setError('name', { message: nameErr[0] }, { shouldFocus: !mapped });
+          mapped = true;
         }
+        const covErr = error.details.coverage_area_m2;
+        if (Array.isArray(covErr) && typeof covErr[0] === 'string') {
+          setError(
+            'coverage_area_m2',
+            { message: covErr[0] },
+            { shouldFocus: !mapped },
+          );
+          mapped = true;
+        }
+        if (mapped) return;
       }
       setError('root', {
         message:
@@ -368,7 +440,7 @@ function EditSourceDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !updateMutation.isPending) close();
+        if (!open && !isUpdating) close();
       }}
     >
       <DialogContent
@@ -449,7 +521,7 @@ function EditSourceDialog({
                 type="button"
                 variant="outline"
                 className="min-h-11"
-                disabled={isSubmitting || updateMutation.isPending}
+                disabled={isUpdating}
               >
                 Cancel
               </Button>
@@ -457,7 +529,8 @@ function EditSourceDialog({
             <Button
               type="submit"
               className="min-h-11"
-              disabled={isSubmitting || updateMutation.isPending}
+              pending={isUpdating}
+              pendingText="Saving..."
             >
               Save changes
             </Button>
@@ -513,7 +586,8 @@ function DisableSourceDialog({
           <Button
             type="button"
             className="min-h-11"
-            disabled={disableMutation.isPending}
+            pending={disableMutation.isPending}
+            pendingText="Disabling..."
             onClick={() =>
               disableMutation.mutate(source.id, { onSettled: close })
             }
@@ -523,6 +597,58 @@ function DisableSourceDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function SourceRowActions({
+  source,
+  zoneAreaM2,
+  onEdit,
+  onDisable,
+}: {
+  source: SourceInfo;
+  zoneAreaM2: number;
+  onEdit: (target: {
+    source: SourceInfo;
+    zoneAreaM2: number;
+    trigger: HTMLElement;
+  }) => void;
+  onDisable: (target: { source: SourceInfo; trigger: HTMLElement }) => void;
+}) {
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11 gap-1.5"
+        onClick={(event) =>
+          onEdit({
+            source,
+            zoneAreaM2,
+            trigger: event.currentTarget,
+          })
+        }
+      >
+        <Pencil size={15} aria-hidden />
+        Edit
+      </Button>
+      {source.is_active && (
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11 gap-1.5"
+          onClick={(event) =>
+            onDisable({
+              source,
+              trigger: event.currentTarget,
+            })
+          }
+        >
+          <PowerOff size={15} aria-hidden />
+          Disable
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -536,6 +662,8 @@ function SourcesContent({
   const { data: zones } = useAdminZones();
   const { data: sources } = useAdminSources('all');
 
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeFilter, setActiveFilter] = useState<SourceActiveFilter>('all');
   const [editTarget, setEditTarget] = useState<{
     source: SourceInfo;
     zoneAreaM2: number;
@@ -546,7 +674,12 @@ function SourcesContent({
     trigger: HTMLElement;
   } | null>(null);
 
-  if (!zones.some((z) => z.is_active)) {
+  const activeZones = useMemo(
+    () => zones.filter((zone) => zone.is_active),
+    [zones],
+  );
+
+  if (!activeZones.length) {
     return (
       <EmptyState
         title="Create a zone first"
@@ -560,40 +693,143 @@ function SourcesContent({
     );
   }
 
-  const visibleZones = zones.filter((zone) => {
-    if (!zone.is_active) return false;
-    if (filterZoneId !== null) return zone.id === filterZoneId;
-    return true;
-  });
+  const query = searchQuery.trim().toLowerCase();
+  const hasFilters =
+    filterZoneId !== null || query !== '' || activeFilter !== 'all';
+
+  function resetFilters() {
+    setFilterZoneId(null);
+    setSearchQuery('');
+    setActiveFilter('all');
+  }
+
+  const zoneGroups = activeZones
+    .filter((zone) => filterZoneId === null || zone.id === filterZoneId)
+    .map((zone) => {
+      const zoneAllSources = sources.filter((s) => s.zone_id === zone.id);
+      const zoneMatchesQuery =
+        query !== '' && zone.name.toLowerCase().includes(query);
+      const filteredSources = zoneAllSources.filter((src) => {
+        if (activeFilter === 'active' && !src.is_active) return false;
+        if (activeFilter === 'disabled' && src.is_active) return false;
+        if (
+          query &&
+          !zoneMatchesQuery &&
+          !src.name.toLowerCase().includes(query)
+        ) {
+          return false;
+        }
+        return true;
+      });
+      const includeEmptyZone =
+        zoneAllSources.length === 0 &&
+        activeFilter === 'all' &&
+        (query === '' || zoneMatchesQuery);
+      return {
+        zone,
+        sources: filteredSources,
+        includeEmptyZone,
+      };
+    })
+    .filter((group) => group.sources.length > 0 || group.includeEmptyZone);
+
+  const activeZoneIdSet = new Set(activeZones.map((zone) => zone.id));
+  const totalSources = sources.filter((src) =>
+    activeZoneIdSet.has(src.zone_id),
+  ).length;
+  const visibleSourceCount = zoneGroups.reduce(
+    (sum, group) => sum + group.sources.length,
+    0,
+  );
 
   return (
     <div className="space-y-5">
       <CreateSourceForm zones={zones} selectedZoneId={filterZoneId} />
 
-      <div className="police-filters">
-        <label>
-          Filter by zone
-          <select
-            value={filterZoneId !== null ? String(filterZoneId) : ''}
-            onChange={(e) =>
-              setFilterZoneId(e.target.value ? Number(e.target.value) : null)
-            }
-          >
-            <option value="">All active zones</option>
-            {zones
-              .filter((z) => z.is_active)
-              .map((z) => (
+      <div className="glass space-y-3">
+        <div className="police-filters items-end">
+          <div className="space-y-1.5">
+            <Label htmlFor="sources-search">Search zone or source</Label>
+            <Input
+              id="sources-search"
+              type="search"
+              placeholder="Search by zone or source name..."
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="sources-zone-filter">Filter by zone</Label>
+            <select
+              id="sources-zone-filter"
+              value={filterZoneId !== null ? String(filterZoneId) : ''}
+              onChange={(e) =>
+                setFilterZoneId(e.target.value ? Number(e.target.value) : null)
+              }
+            >
+              <option value="">All active zones</option>
+              {activeZones.map((z) => (
                 <option key={z.id} value={z.id}>
                   {z.name}
                 </option>
               ))}
-          </select>
-        </label>
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="sources-active-filter">Active state</Label>
+            <select
+              id="sources-active-filter"
+              value={activeFilter}
+              onChange={(event) =>
+                setActiveFilter(event.target.value as SourceActiveFilter)
+              }
+            >
+              <option value="all">All</option>
+              <option value="active">Active</option>
+              <option value="disabled">Disabled</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-muted-foreground">
+            Showing {visibleSourceCount} of {totalSources}{' '}
+            {totalSources === 1 ? 'source' : 'sources'} across{' '}
+            {zoneGroups.length} {zoneGroups.length === 1 ? 'zone' : 'zones'}
+          </span>
+          {hasFilters && zoneGroups.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={resetFilters}
+            >
+              Reset filters
+            </Button>
+          )}
+        </div>
       </div>
 
-      {visibleZones.map((zone) => {
-        const zoneSources = sources.filter((s) => s.zone_id === zone.id);
-        return (
+      {!zoneGroups.length ? (
+        <EmptyState
+          variant="filtered"
+          title="No matching sources"
+          description="No camera sources match the current zone, search, or active-state filter."
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={resetFilters}
+            >
+              Reset filters
+            </Button>
+          }
+        />
+      ) : (
+        zoneGroups.map(({ zone, sources: zoneSources }) => (
           <section
             key={zone.id}
             className="glass space-y-3"
@@ -625,7 +861,9 @@ function SourcesContent({
                         <TableHead>Name</TableHead>
                         <TableHead>Kind</TableHead>
                         <TableHead>Coverage area</TableHead>
-                        <TableHead>Status</TableHead>
+                        <TableHead>Configured</TableHead>
+                        <TableHead>Live health</TableHead>
+                        <TableHead>Last frame</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -636,78 +874,28 @@ function SourcesContent({
                             {src.name}
                           </TableCell>
                           <TableCell>
-                            <span className="inline-flex items-center gap-1.5">
-                              {src.kind === 'WEBCAM' ? (
-                                <Camera size={14} aria-hidden />
-                              ) : (
-                                <Video size={14} aria-hidden />
-                              )}
-                              <span>
-                                {src.kind === 'WEBCAM'
-                                  ? 'Webcam'
-                                  : 'Video file'}
-                              </span>
-                            </span>
+                            <SourceKindLabel kind={src.kind} />
                           </TableCell>
                           <TableCell>
                             {src.coverage_area_m2.toFixed(1)} m²
                           </TableCell>
                           <TableCell>
-                            <div className="flex flex-wrap items-center gap-2">
-                              {src.status === 'ONLINE' ? (
-                                <span className="bg-safe-bg text-safe border-safe/30 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
-                                  <Radio size={12} aria-hidden />
-                                  Online
-                                </span>
-                              ) : (
-                                <span className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
-                                  <WifiOff size={12} aria-hidden />
-                                  Offline
-                                </span>
-                              )}
-                              {!src.is_active && (
-                                <span className="rounded border px-1.5 py-0.5 text-xs">
-                                  Disabled
-                                </span>
-                              )}
-                              {src.last_frame_at && (
-                                <Age ts={src.last_frame_at} />
-                              )}
-                            </div>
+                            <SourceActiveBadge active={src.is_active} />
+                          </TableCell>
+                          <TableCell>
+                            <SourceHealthBadge status={src.status} />
+                          </TableCell>
+                          <TableCell>
+                            <SourceFreshness lastFrameAt={src.last_frame_at} />
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="police-actions justify-end">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                className="min-h-11 gap-1.5"
-                                onClick={(event) =>
-                                  setEditTarget({
-                                    source: src,
-                                    zoneAreaM2: zone.area_m2,
-                                    trigger: event.currentTarget,
-                                  })
-                                }
-                              >
-                                <Pencil size={15} aria-hidden />
-                                Edit
-                              </Button>
-                              {src.is_active && (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  className="min-h-11 gap-1.5"
-                                  onClick={(event) =>
-                                    setDisableTarget({
-                                      source: src,
-                                      trigger: event.currentTarget,
-                                    })
-                                  }
-                                >
-                                  <PowerOff size={15} aria-hidden />
-                                  Disable
-                                </Button>
-                              )}
+                              <SourceRowActions
+                                source={src}
+                                zoneAreaM2={zone.area_m2}
+                                onEdit={setEditTarget}
+                                onDisable={setDisableTarget}
+                              />
                             </div>
                           </TableCell>
                         </TableRow>
@@ -721,67 +909,39 @@ function SourcesContent({
                     <article key={src.id} className="alert-card">
                       <div className="flex w-full flex-wrap items-center justify-between gap-2">
                         <strong>{src.name}</strong>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {src.status === 'ONLINE' ? (
-                            <span className="bg-safe-bg text-safe border-safe/30 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
-                              <Radio size={12} aria-hidden />
-                              Online
-                            </span>
-                          ) : (
-                            <span className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
-                              <WifiOff size={12} aria-hidden />
-                              Offline
-                            </span>
-                          )}
-                          {!src.is_active && (
-                            <span className="rounded border px-1.5 py-0.5 text-xs">
-                              Disabled
-                            </span>
-                          )}
-                        </div>
+                        <SourceKindLabel kind={src.kind} />
                       </div>
-                      <p className="w-full text-sm">
-                        {src.kind === 'WEBCAM' ? 'Webcam' : 'Video file'} ·
-                        Coverage {src.coverage_area_m2.toFixed(1)} m²
-                        {src.last_frame_at && (
-                          <>
-                            {' · '}
-                            <Age ts={src.last_frame_at} />
-                          </>
-                        )}
-                      </p>
+                      <dl className="grid w-full grid-cols-1 gap-x-4 gap-y-1.5 text-sm sm:grid-cols-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-muted-foreground">Configured</dt>
+                          <dd>
+                            <SourceActiveBadge active={src.is_active} />
+                          </dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-muted-foreground">Live health</dt>
+                          <dd>
+                            <SourceHealthBadge status={src.status} />
+                          </dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-muted-foreground">Coverage</dt>
+                          <dd>{src.coverage_area_m2.toFixed(1)} m²</dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-muted-foreground">Last frame</dt>
+                          <dd>
+                            <SourceFreshness lastFrameAt={src.last_frame_at} />
+                          </dd>
+                        </div>
+                      </dl>
                       <div className="police-actions w-full">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="min-h-11 gap-1.5"
-                          onClick={(event) =>
-                            setEditTarget({
-                              source: src,
-                              zoneAreaM2: zone.area_m2,
-                              trigger: event.currentTarget,
-                            })
-                          }
-                        >
-                          <Pencil size={15} aria-hidden />
-                          Edit
-                        </Button>
-                        {src.is_active && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="min-h-11 gap-1.5"
-                            onClick={(event) =>
-                              setDisableTarget({
-                                source: src,
-                                trigger: event.currentTarget,
-                              })
-                            }
-                          >
-                            <PowerOff size={15} aria-hidden />
-                            Disable
-                          </Button>
-                        )}
+                        <SourceRowActions
+                          source={src}
+                          zoneAreaM2={zone.area_m2}
+                          onEdit={setEditTarget}
+                          onDisable={setDisableTarget}
+                        />
                       </div>
                     </article>
                   ))}
@@ -789,8 +949,8 @@ function SourcesContent({
               </>
             )}
           </section>
-        );
-      })}
+        ))
+      )}
 
       {editTarget && (
         <EditSourceDialog
@@ -832,9 +992,10 @@ export function AdminSourcesPage() {
   }
 
   return (
-    <section className="police-page">
+    <section className="police-page min-w-0">
       <header>
         <div>
+          <p className="eyebrow">Workspace management</p>
           <h1>Sources</h1>
           <p className="text-muted-foreground text-sm">
             Configure cameras and video sources per zone with calibrated
@@ -843,7 +1004,7 @@ export function AdminSourcesPage() {
         </div>
       </header>
 
-      <SuspenseBoundary>
+      <SuspenseBoundary fallback={<TableSkeleton />}>
         <SourcesContent
           filterZoneId={filterZoneId}
           setFilterZoneId={handleZoneFilterChange}

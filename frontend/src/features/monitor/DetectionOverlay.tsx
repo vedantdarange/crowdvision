@@ -134,7 +134,7 @@ function DetectionOverlayBase({
         type="button"
         aria-pressed={showConf}
         onClick={() => setShowConf((v) => !v)}
-        className="absolute right-2 top-2 z-10 min-h-11 min-w-11 rounded bg-black/70 px-3 py-1 text-xs font-medium text-white hover:bg-black/85"
+        className="absolute top-2 right-2 z-20 min-h-11 min-w-11 rounded-full border border-white/25 bg-black/75 px-3 py-1 text-xs font-medium text-white shadow-xs transition-colors hover:bg-black/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
       >
         {showConf ? 'Hide conf' : 'Show conf'}
       </button>

@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { CheckCircle2, Loader2, PhoneCall, Siren } from 'lucide-react';
+import { AlertCircle, CheckCircle2, PhoneCall, Siren } from 'lucide-react';
 import type { Report, SosType } from '@contract/types';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -22,19 +23,16 @@ import { useGeolocation } from './useGeolocation';
 
 function Emergency112Notice() {
   return (
-    <div
-      role="note"
-      className="bg-critical-bg text-critical border-critical/40 flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm font-semibold"
-    >
-      <PhoneCall size={18} className="mt-0.5 shrink-0" aria-hidden />
-      <p>
+    <Alert variant="critical" role="note">
+      <PhoneCall aria-hidden="true" />
+      <AlertDescription className="font-semibold">
         In immediate danger, call{' '}
-        <a href="tel:112" className="underline">
+        <a href="tel:112" className="underline underline-offset-4">
           112
         </a>{' '}
         - this app is not a replacement for emergency services
-      </p>
-    </div>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -75,6 +73,7 @@ export function SosReportPage() {
   const submitError = submitMutation.error
     ? formatReportError(submitMutation.error, 'SOS')
     : null;
+  const readyToSend = Boolean(selectedType && geo.coords);
 
   return (
     <section className="mx-auto max-w-2xl space-y-5 p-4 pb-12">
@@ -83,20 +82,20 @@ export function SosReportPage() {
           <h1 className="text-3xl font-semibold">Send SOS</h1>
           <div className="flex items-center gap-3 text-sm">
             <Link
-              className="inline-flex min-h-11 items-center underline"
+              className="inline-flex min-h-11 items-center underline underline-offset-4"
               to="/report/crowd"
             >
               Report crowd photo
             </Link>
             <Link
-              className="inline-flex min-h-11 items-center underline"
+              className="inline-flex min-h-11 items-center underline underline-offset-4"
               to="/my-reports"
             >
               My reports
             </Link>
           </div>
         </div>
-        <p className="text-muted-foreground text-sm">
+        <p className="text-sm text-muted-foreground">
           Alert on-site police responders immediately with the emergency type
           and your GPS location.
         </p>
@@ -105,20 +104,20 @@ export function SosReportPage() {
       <Emergency112Notice />
 
       {submitted ? (
-        <div
-          role="status"
-          className="space-y-4 rounded-2xl border bg-card p-5 shadow-xs"
-        >
+        <div role="status" className="cv-panel space-y-4 p-5 sm:p-6">
           <div className="flex items-center gap-2 text-lg font-semibold">
-            <CheckCircle2 size={22} className="text-safe" aria-hidden />
+            <CheckCircle2
+              className="size-5.5 shrink-0 text-safe"
+              aria-hidden="true"
+            />
             <span>SOS report sent · Reference #{submitted.id}</span>
           </div>
           <p className="text-sm font-medium">
             Type: <strong>{sosTypeLabel(submitted.sos_type)}</strong> ·{' '}
             {submitted.zone_name ?? 'Outside monitored zones'}
           </p>
-          <div className="space-y-1 rounded-lg border p-3 text-sm">
-            <p className="font-semibold">What happens next</p>
+          <div className="cv-inset space-y-1 p-3.5 text-sm">
+            <p className="font-semibold text-foreground">What happens next</p>
             <p className="text-muted-foreground">
               Police responders received your location in the live triage queue
               and will verify or dispatch help. Watch My reports for live review
@@ -141,9 +140,9 @@ export function SosReportPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          <fieldset className="space-y-3 rounded-xl border bg-card p-4">
-            <legend className="px-1 text-base font-semibold">
-              1. Select emergency type
+          <fieldset className="cv-panel space-y-3 p-4 sm:p-5">
+            <legend className="px-1 text-base font-semibold text-foreground">
+              Emergency type
             </legend>
             <div className="grid gap-3 sm:grid-cols-2">
               {SOS_OPTIONS.map(({ value, label, hint, Icon }) => {
@@ -154,16 +153,27 @@ export function SosReportPage() {
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setSelectedType(value)}
-                    className={`flex min-h-16 items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                    className={`flex min-h-16 items-start gap-3 rounded-2xl border p-3.5 text-left transition ${
                       selected
-                        ? 'border-primary bg-primary/10 ring-primary/40 ring-2'
-                        : 'hover:bg-muted'
+                        ? 'border-critical bg-critical-bg/60 text-foreground ring-2 ring-critical/35'
+                        : 'border-border bg-card text-foreground hover:bg-muted/70'
                     }`}
                   >
-                    <Icon size={22} className="mt-0.5 shrink-0" aria-hidden />
+                    <Icon
+                      className={`mt-0.5 size-5.5 shrink-0 ${
+                        selected ? 'text-critical' : 'text-muted-foreground'
+                      }`}
+                      aria-hidden="true"
+                    />
                     <span>
                       <strong className="block text-base">{label}</strong>
-                      <span className="text-muted-foreground block text-xs">
+                      <span
+                        className={`block text-xs ${
+                          selected
+                            ? 'text-foreground/85'
+                            : 'text-muted-foreground'
+                        }`}
+                      >
                         {hint}
                       </span>
                     </span>
@@ -174,12 +184,23 @@ export function SosReportPage() {
           </fieldset>
 
           <LocationStatusBox
+            heading="Current location"
             geo={geo}
             reasonText="GPS coordinates help dispatch responders directly to where help is needed."
           />
 
-          <div className="space-y-2 rounded-xl border bg-card p-4">
-            <Label htmlFor="sos-note">Optional note</Label>
+          <div className="cv-panel space-y-2 p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-foreground">
+                Optional details
+              </h2>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {note.length} / 1000
+              </span>
+            </div>
+            <Label htmlFor="sos-note" className="text-xs text-muted-foreground">
+              Landmark, number of people affected, or clothing/details
+            </Label>
             <Textarea
               id="sos-note"
               value={note}
@@ -191,11 +212,67 @@ export function SosReportPage() {
           </div>
 
           {submitError && (
+            <Alert variant="critical" role="alert">
+              <AlertCircle aria-hidden="true" />
+              <AlertDescription>{submitError}</AlertDescription>
+            </Alert>
+          )}
+
+          {!readyToSend && (
             <div
-              role="alert"
-              className="bg-critical-bg text-critical rounded-xl border px-4 py-3 text-sm font-medium"
+              role="status"
+              aria-live="polite"
+              className="cv-inset space-y-2 p-3.5 text-sm"
             >
-              {submitError}
+              <p className="font-semibold text-foreground">
+                Complete before sending SOS:
+              </p>
+              <ul className="space-y-1.5">
+                <li className="flex items-center gap-2">
+                  {selectedType ? (
+                    <CheckCircle2
+                      className="size-4 shrink-0 text-safe"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <AlertCircle
+                      className="size-4 shrink-0 text-warning"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span
+                    className={
+                      selectedType
+                        ? 'text-muted-foreground line-through'
+                        : 'font-medium text-foreground'
+                    }
+                  >
+                    Select an emergency type
+                  </span>
+                </li>
+                <li className="flex items-center gap-2">
+                  {geo.coords ? (
+                    <CheckCircle2
+                      className="size-4 shrink-0 text-safe"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <AlertCircle
+                      className="size-4 shrink-0 text-warning"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span
+                    className={
+                      geo.coords
+                        ? 'text-muted-foreground line-through'
+                        : 'font-medium text-foreground'
+                    }
+                  >
+                    Capture GPS location
+                  </span>
+                </li>
+              </ul>
             </div>
           )}
 
@@ -203,24 +280,18 @@ export function SosReportPage() {
             <Button
               ref={sendButtonRef}
               type="button"
-              className="min-h-12 gap-2 px-5"
-              disabled={
-                !selectedType || !geo.coords || submitMutation.isPending
-              }
+              variant="emergency"
+              size="lg"
+              className="w-full sm:w-auto"
+              disabled={!readyToSend || submitMutation.isPending}
               onClick={() => {
                 submitMutation.reset();
                 setConfirmOpen(true);
               }}
             >
-              <Siren size={18} aria-hidden />
+              <Siren className="size-4" aria-hidden="true" />
               Send SOS
             </Button>
-            {(!selectedType || !geo.coords) && (
-              <span className="text-muted-foreground text-xs">
-                Select an emergency type and wait for GPS location before
-                sending.
-              </span>
-            )}
           </div>
         </div>
       )}
@@ -249,9 +320,7 @@ export function SosReportPage() {
             {geo.coords ? ` (accuracy ±${geo.coords.accuracy} m)` : ''}?
           </DialogDescription>
           {note.trim() && (
-            <p className="rounded-lg border bg-muted/40 p-2.5 text-sm">
-              Note: {note.trim()}
-            </p>
+            <p className="cv-inset p-2.5 text-sm">Note: {note.trim()}</p>
           )}
           <div className="flex flex-wrap justify-end gap-2 pt-2">
             <DialogClose asChild>
@@ -266,18 +335,13 @@ export function SosReportPage() {
             </DialogClose>
             <Button
               type="button"
-              className="min-h-11 gap-2"
-              disabled={submitMutation.isPending}
+              variant="emergency"
+              className="min-h-11"
+              pending={submitMutation.isPending}
+              pendingText="Sending SOS..."
               onClick={() => void handleConfirmedSend()}
             >
-              {submitMutation.isPending ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" aria-hidden />
-                  Sending SOS...
-                </>
-              ) : (
-                'Confirm & send SOS'
-              )}
+              Confirm &amp; send SOS
             </Button>
           </div>
         </DialogContent>

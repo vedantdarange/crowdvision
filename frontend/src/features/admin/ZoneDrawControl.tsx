@@ -10,6 +10,7 @@ export interface ZoneDrawControlProps {
   initialPolygon?: PolygonGeometry | null;
   onChange: (polygon: PolygonGeometry | null) => void;
   position?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+  resetVersion?: number;
 }
 
 function userPolygons(
@@ -39,11 +40,34 @@ function toPolygonGeometry(
   });
 }
 
+function seedPolygon(
+  tdInstance: NonNullable<
+    ReturnType<MaplibreTerradrawControl['getTerraDrawInstance']>
+  >,
+  seed: PolygonGeometry | null,
+) {
+  if (!seed) {
+    tdInstance.setMode('polygon');
+    return;
+  }
+  const featureId = tdInstance.getFeatureId();
+  tdInstance.addFeatures([
+    {
+      id: featureId,
+      type: 'Feature',
+      geometry: seed,
+      properties: { mode: 'polygon' },
+    },
+  ]);
+  tdInstance.setMode('select');
+}
+
 /** Isolates Terra Draw inside MapLibre, allowing one editable zone polygon. */
 export function ZoneDrawControl({
   initialPolygon = null,
   onChange,
   position = 'top-right',
+  resetVersion = 0,
 }: ZoneDrawControlProps) {
   const { current: mapRef } = useMap();
   const onChangeRef = useRef(onChange);
@@ -52,8 +76,15 @@ export function ZoneDrawControl({
   const initialPolygonRef = useRef<PolygonGeometry | null>(initialPolygon);
   initialPolygonRef.current = initialPolygon;
 
+  const tdInstanceRef =
+    useRef<ReturnType<MaplibreTerradrawControl['getTerraDrawInstance']>>(
+      undefined,
+    );
+  const prevResetVersionRef = useRef(resetVersion);
+
+  const map = mapRef?.getMap();
+
   useEffect(() => {
-    const map = mapRef?.getMap();
     if (!map) return;
 
     const control = new MaplibreTerradrawControl({
@@ -115,23 +146,14 @@ export function ZoneDrawControl({
       const seed = initialPolygonRef.current;
       if (!seed) return;
       if (userPolygons(tdInstance.getSnapshot()).length > 0) return;
-
-      const featureId = tdInstance.getFeatureId();
-      tdInstance.addFeatures([
-        {
-          id: featureId,
-          type: 'Feature',
-          geometry: seed,
-          properties: { mode: 'polygon' },
-        },
-      ]);
-      tdInstance.setMode('select');
+      seedPolygon(tdInstance, seed);
     };
 
     const attach = () => {
       if (!active) return;
       map.addControl(control, position);
       tdInstance = control.getTerraDrawInstance();
+      tdInstanceRef.current = tdInstance;
       control.on('feature-deleted', handleFeatureDeleted);
       if (tdInstance) {
         attachedListeners = true;
@@ -149,6 +171,7 @@ export function ZoneDrawControl({
 
     return () => {
       active = false;
+      tdInstanceRef.current = undefined;
       control.off('feature-deleted', handleFeatureDeleted);
       if (
         tdInstance &&
@@ -169,7 +192,26 @@ export function ZoneDrawControl({
         // Ignore cleanup errors if the map instance has already torn down.
       }
     };
-  }, [mapRef, position]);
+  }, [map, position]);
+
+  useEffect(() => {
+    if (prevResetVersionRef.current === resetVersion) return;
+    prevResetVersionRef.current = resetVersion;
+    const tdInstance = tdInstanceRef.current;
+    if (!tdInstance || !tdInstance.enabled) return;
+
+    const existing = userPolygons(tdInstance.getSnapshot());
+    const staleIds = existing
+      .map((feature) => feature.id)
+      .filter(
+        (featureId): featureId is TerraDrawExtend.FeatureId =>
+          featureId !== undefined,
+      );
+    if (staleIds.length > 0) {
+      tdInstance.removeFeatures(staleIds);
+    }
+    seedPolygon(tdInstance, initialPolygonRef.current);
+  }, [resetVersion]);
 
   return null;
 }

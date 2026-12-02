@@ -71,6 +71,10 @@ const origGeolocationDesc = Object.getOwnPropertyDescriptor(
   navigator,
   'geolocation',
 );
+const origClipboardDesc = Object.getOwnPropertyDescriptor(
+  navigator,
+  'clipboard',
+);
 const origCreateObjectUrl = URL.createObjectURL;
 const origRevokeObjectUrl = URL.revokeObjectURL;
 
@@ -79,6 +83,11 @@ function restoreEnv() {
     Object.defineProperty(navigator, 'geolocation', origGeolocationDesc);
   } else {
     delete (navigator as unknown as Record<string, unknown>).geolocation;
+  }
+  if (origClipboardDesc) {
+    Object.defineProperty(navigator, 'clipboard', origClipboardDesc);
+  } else {
+    delete (navigator as unknown as Record<string, unknown>).clipboard;
   }
   URL.createObjectURL = origCreateObjectUrl;
   URL.revokeObjectURL = origRevokeObjectUrl;
@@ -458,6 +467,91 @@ describe('CrowdReportPage', () => {
       expect(await screen.findByText(expectedPattern)).toBeInTheDocument();
     },
   );
+
+  it('tracks Location -> Photo -> Review orientation cue, shows note count & indeterminate progress, and offers retry on photo errors', async () => {
+    stubGeolocationSuccess(18.5195, 73.8553, 9);
+    stubDomCanvasAndImage();
+
+    let resolveUpload!: (res: Response) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+
+    const client = makeQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouterWrapper>
+          <CrowdReportPage />
+        </MemoryRouterWrapper>
+      </QueryClientProvider>,
+    );
+
+    const stepsNav = screen.getByRole('navigation', {
+      name: /Crowd report steps/i,
+    });
+    const stepItems = within(stepsNav).getAllByRole('listitem');
+    expect(stepItems[0]).toHaveAttribute('data-complete', 'true');
+    expect(stepItems[1]).toHaveAttribute('data-complete', 'false');
+    expect(stepItems[2]).toHaveAttribute('data-complete', 'false');
+
+    const noteField = screen.getByLabelText(/Optional note/i);
+    await userEvent.type(noteField, 'East stairs busy');
+    expect(screen.getByText('16 / 1000')).toBeInTheDocument();
+
+    const fileInput = screen.getByLabelText(/Crowd photo/i);
+    fireEvent.change(fileInput, {
+      target: {
+        files: [new File(['bad'], 'notes.txt', { type: 'text/plain' })],
+      },
+    });
+    expect(
+      await screen.findByText(/Could not prepare photo/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Try another photo/i }),
+    ).toBeInTheDocument();
+    expect(noteField).toHaveValue('East stairs busy');
+
+    fireEvent.change(fileInput, {
+      target: {
+        files: [new File(['raw'], 'gate-photo.jpg', { type: 'image/jpeg' })],
+      },
+    });
+    await screen.findByAltText('Selected crowd photo preview');
+    expect(screen.getAllByText('gate-photo.jpg').length).toBeGreaterThan(0);
+    expect(
+      screen.getByRole('button', { name: /Retake photo/i }),
+    ).toBeInTheDocument();
+    expect(stepItems[1]).toHaveAttribute('data-complete', 'true');
+    expect(stepItems[2]).toHaveAttribute('data-complete', 'true');
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /Submit crowd report/i }),
+    );
+
+    const progress = await screen.findByRole('progressbar', {
+      name: /Uploading and counting crowd/i,
+    });
+    expect(progress).not.toHaveAttribute('aria-valuenow');
+    expect(
+      screen.getByRole('button', { name: /Uploading & counting crowd/i }),
+    ).toHaveAttribute('aria-busy', 'true');
+
+    resolveUpload(
+      new Response(
+        JSON.stringify({
+          data: { ...(crowdFixture as Report), count: 8, density_hint: 0.2 },
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    expect(
+      await screen.findByText(/Crowd report submitted/i),
+    ).toBeInTheDocument();
+  });
 });
 
 function MemoryRouterWrapper({ children }: { children: React.ReactNode }) {
@@ -616,6 +710,126 @@ describe('SosReportPage & MyReportsPage', () => {
     });
     expect(toastMock).toHaveBeenCalledWith('Crowd report #77 verified');
     expect(fetchSpy).toHaveBeenCalled();
+  });
+
+  it('shows actionable missing prerequisites on SosReportPage and copies reference / toggles responder notes on MyReportsPage', async () => {
+    const mockGetCurrentPosition = vi.fn(
+      (_ok: PositionCallback, err: PositionErrorCallback) => {
+        err({
+          code: 1,
+          message: 'Denied',
+          PERMISSION_DENIED: 1,
+          POSITION_UNAVAILABLE: 2,
+          TIMEOUT: 3,
+        } as GeolocationPositionError);
+      },
+    );
+    Object.defineProperty(navigator, 'geolocation', {
+      value: { getCurrentPosition: mockGetCurrentPosition },
+      configurable: true,
+    });
+
+    const sosClient = makeQueryClient();
+    const sosView = render(
+      <QueryClientProvider client={sosClient}>
+        <MemoryRouterWrapper>
+          <SosReportPage />
+        </MemoryRouterWrapper>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      screen.getByRole('group', { name: /^Emergency type$/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /^Current location$/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /^Optional details$/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Select an emergency type')).toBeInTheDocument();
+    expect(screen.getByText('Capture GPS location')).toBeInTheDocument();
+
+    const sendBtn = screen.getByRole('button', { name: /Send SOS/i });
+    expect(sendBtn).toHaveAttribute('data-variant', 'emergency');
+    expect(sendBtn).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: /Crush risk/i }));
+    expect(screen.getByText('Select an emergency type')).toHaveClass(
+      'line-through',
+    );
+    expect(sendBtn).toBeDisabled();
+    sosView.unmount();
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const reviewedReport: Report = {
+      ...(sosFixture as Report),
+      id: 88,
+      status: 'VERIFIED',
+      review_note: 'Medical team approaching north gate',
+      reviewed_at: '2026-11-28T10:00:00Z',
+      reviewed_by: { id: 2, name: 'Inspector Asha' },
+    };
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [reviewedReport],
+            pagination: { total: 2, page: 1, limit: 20, total_pages: 2 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [],
+            pagination: { total: 1, page: 2, limit: 20, total_pages: 2 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+
+    const reportsClient = makeQueryClient();
+    render(
+      <QueryClientProvider client={reportsClient}>
+        <MemoryRouterWrapper>
+          <MyReportsPage />
+        </MemoryRouterWrapper>
+      </QueryClientProvider>,
+    );
+
+    const copyBtn = await screen.findByRole('button', {
+      name: 'Copy reference #88',
+    });
+    await userEvent.click(copyBtn);
+    expect(writeText).toHaveBeenCalledWith('#88');
+    expect(copyBtn).toHaveAttribute('data-status', 'success');
+    expect(within(copyBtn).getByText('#88 copied')).toBeInTheDocument();
+    await waitFor(() => expect(copyBtn).toHaveTextContent(/Copied/));
+
+    const noteToggle = screen.getByRole('button', { name: /Responder note/i });
+    expect(noteToggle).toHaveAttribute('aria-expanded', 'true');
+    const noteText = screen.getByText(/Medical team approaching north gate/i);
+    expect(noteText).toBeVisible();
+
+    await userEvent.click(noteToggle);
+    expect(noteToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(noteText).not.toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(
+      await screen.findByText(/No reports on this page/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Go to page 1/i }),
+    ).toBeInTheDocument();
   });
 });
 

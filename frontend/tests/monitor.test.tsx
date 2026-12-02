@@ -954,6 +954,27 @@ describe('MonitorHud', () => {
     );
     expect(screen.getByText('Detector busy')).toBeVisible();
   });
+
+  it('toggles collapsible Stream diagnostics without hiding primary occupancy metrics', async () => {
+    const user = userEvent.setup();
+    render(
+      <MonitorHud
+        lastResult={frameResultFixture as FrameResult}
+        fps={2.9}
+        latencyMs={{ p50: 42, p95: 80 }}
+        drops={1}
+      />,
+    );
+
+    const toggle = screen.getByRole('button', { name: /Stream diagnostics/i });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('2.9')).toBeVisible();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Zone smoothed')).toBeVisible();
+    expect(screen.getByText('Safe')).toBeVisible();
+  });
 });
 
 describe('DetectionOverlay', () => {

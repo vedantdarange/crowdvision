@@ -1,10 +1,24 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ErrorBoundary } from 'react-error-boundary';
-import { CheckCircle2, MapPin, XCircle } from 'lucide-react';
-import type { Report, ReportKind, ReportStatus } from '@contract/types';
+import {
+  CheckCircle2,
+  Eye,
+  MapPin,
+  RotateCcw,
+  Siren,
+  X,
+  XCircle,
+} from 'lucide-react';
+import type {
+  Report,
+  ReportKind,
+  ReportStatus,
+  ZoneState,
+} from '@contract/types';
 import { EmptyState } from '@/components/EmptyState';
 import { SuspenseBoundary } from '@/components/SuspenseBoundary';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,6 +28,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { Age } from '@/features/police/Alerts';
 import { useZones } from '@/features/police/data';
@@ -27,6 +48,17 @@ import {
 import { ReportKindBadge, ReportStatusChip } from './ReportStatusBadge';
 
 const ReportPinMap = lazy(() => import('./ReportPinMap'));
+
+const KIND_LABELS: Record<ReportKind, string> = {
+  SOS: 'SOS',
+  CROWD: 'Crowd photo',
+};
+
+const STATUS_LABELS: Record<ReportStatus, string> = {
+  PENDING: 'Pending',
+  VERIFIED: 'Verified',
+  DISMISSED: 'Dismissed',
+};
 
 interface ReviewSelection {
   report: Report;
@@ -56,9 +88,13 @@ function ReviewDialog({
       <DialogContent
         onCloseAutoFocus={(event) => {
           event.preventDefault();
+          const fallbackCardBtn =
+            document.querySelector<HTMLElement>(
+              `[data-report-id="${report.id}"] button`,
+            ) ?? undefined;
           (trigger.isConnected
             ? trigger
-            : document.getElementById('main')
+            : (fallbackCardBtn ?? document.getElementById('main'))
           )?.focus();
         }}
       >
@@ -109,7 +145,8 @@ function ReviewDialog({
             <Button
               type="submit"
               className="min-h-11"
-              disabled={reviewMutation.isPending}
+              pending={reviewMutation.isPending}
+              pendingText={status === 'VERIFIED' ? 'Verifying…' : 'Dismissing…'}
             >
               Confirm {actionLabel.toLowerCase()}
             </Button>
@@ -117,6 +154,153 @@ function ReviewDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ReportDetailPanel({
+  report,
+  zones,
+  showMap,
+  chooseReview,
+}: {
+  report: Report;
+  zones: ZoneState[];
+  showMap: boolean;
+  chooseReview: (selection: ReviewSelection) => void;
+}) {
+  const isSos = report.kind === 'SOS';
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <ReportKindBadge kind={report.kind} sosType={report.sos_type} />
+        <ReportStatusChip status={report.status} />
+      </div>
+
+      {isSos && (
+        <Alert variant="critical" role="status">
+          <Siren aria-hidden="true" />
+          <AlertTitle>Priority SOS request</AlertTitle>
+          <AlertDescription>
+            Confirm location on the map and coordinate responder dispatch.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <dl className="cv-inset grid grid-cols-1 gap-x-4 gap-y-2.5 p-3 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="text-xs text-muted-foreground">Zone</dt>
+          <dd className="font-semibold text-foreground">
+            {report.zone_name ?? 'Outside monitored zones'}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Reporter</dt>
+          <dd className="font-medium text-foreground">
+            {report.created_by.name}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Submitted</dt>
+          <dd className="text-foreground">
+            <Age ts={report.created_at} />
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">GPS coordinates</dt>
+          <dd className="tabular-nums text-xs text-foreground">
+            {report.lat.toFixed(5)}, {report.lng.toFixed(5)}
+          </dd>
+        </div>
+        {report.kind === 'CROWD' && report.count !== null && (
+          <div className="sm:col-span-2">
+            <dt className="text-xs text-muted-foreground">Crowd estimate</dt>
+            <dd className="font-medium text-foreground">
+              {report.count} counted
+              {report.density_hint !== null
+                ? ` (≈ ${formatDensity(report.density_hint)} /m²)`
+                : ''}
+            </dd>
+          </div>
+        )}
+      </dl>
+
+      <div className="space-y-1">
+        <span className="text-xs font-medium text-muted-foreground">
+          Citizen note
+        </span>
+        <p className="text-sm text-foreground">
+          {report.note || 'No note provided.'}
+        </p>
+      </div>
+
+      {report.reviewed_at && (
+        <div className="cv-inset space-y-1 p-3 text-xs text-muted-foreground">
+          <p className="font-medium text-foreground">
+            Reviewed by {report.reviewed_by?.name ?? 'Safety officer'} ·{' '}
+            <Age ts={report.reviewed_at} />
+          </p>
+          {report.review_note && <p>&ldquo;{report.review_note}&rdquo;</p>}
+        </div>
+      )}
+
+      {report.status === 'PENDING' && (
+        <div className="police-actions pt-1">
+          <Button
+            type="button"
+            className="min-h-11 gap-1.5"
+            onClick={(event) =>
+              chooseReview({
+                report,
+                status: 'VERIFIED',
+                trigger: event.currentTarget,
+              })
+            }
+          >
+            <CheckCircle2 size={16} aria-hidden="true" />
+            Verify
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 gap-1.5"
+            onClick={(event) =>
+              chooseReview({
+                report,
+                status: 'DISMISSED',
+                trigger: event.currentTarget,
+              })
+            }
+          >
+            <XCircle size={16} aria-hidden="true" />
+            Dismiss
+          </Button>
+        </div>
+      )}
+
+      {showMap && (
+        <div className="police-map border border-border">
+          <ErrorBoundary
+            fallback={
+              <p className="text-muted-foreground p-4 text-sm">
+                Map unavailable. Location: {report.lat.toFixed(5)},{' '}
+                {report.lng.toFixed(5)}
+              </p>
+            }
+          >
+            <Suspense
+              fallback={
+                <p className="text-muted-foreground p-4 text-sm">
+                  Loading location map...
+                </p>
+              }
+            >
+              <ReportPinMap zones={zones} report={report} />
+            </Suspense>
+          </ErrorBoundary>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -138,12 +322,55 @@ function ReportQueueBody({
   } = useReports(filters);
   const { data: zones } = useZones();
 
-  const ordered = useMemo(
+  const filterKey = `${filters.kind ?? ''}|${filters.status ?? ''}|${filters.zone_id ?? ''}|${filters.page}|${filters.limit}`;
+  const freshSorted = useMemo(
     () => [...rawRows].sort(compareReportsPendingFirst),
     [rawRows],
   );
+  const freshIds = useMemo(() => freshSorted.map((r) => r.id), [freshSorted]);
+
+  const [orderState, setOrderState] = useState<{ key: string; ids: number[] }>(
+    () => ({
+      key: filterKey,
+      ids: freshIds,
+    }),
+  );
+
+  // Re-snapshot sort order ONLY when filter/page changes (or when snapshot was empty),
+  // never when an operator verifies/dismisses a report in place.
+  useEffect(() => {
+    if (
+      orderState.key !== filterKey ||
+      (orderState.ids.length === 0 && freshIds.length > 0)
+    ) {
+      setOrderState({ key: filterKey, ids: freshIds });
+    }
+  }, [orderState.key, orderState.ids.length, filterKey, freshIds]);
+
+  const effectiveIds =
+    orderState.key === filterKey && orderState.ids.length > 0
+      ? orderState.ids
+      : freshIds;
+
+  const ordered = useMemo(() => {
+    const byId = new Map(rawRows.map((r) => [r.id, r]));
+    const kept = effectiveIds
+      .map((id) => byId.get(id))
+      .filter((r): r is Report => Boolean(r));
+    const seen = new Set(kept.map((r) => r.id));
+    const newcomers = freshSorted.filter((r) => !seen.has(r.id));
+    return [...kept, ...newcomers];
+  }, [rawRows, effectiveIds, freshSorted]);
+
+  const orderPaused = useMemo(
+    () =>
+      ordered.length > 1 &&
+      ordered.some((row, index) => freshSorted[index]?.id !== row.id),
+    [ordered, freshSorted],
+  );
 
   const [selectedPinId, setSelectedPinId] = useState<number | null>(focusId);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const cardRefs = useRef(new Map<number, HTMLElement>());
   const scrolledFocusRef = useRef<number | null>(null);
 
@@ -182,6 +409,7 @@ function ReportQueueBody({
   if (!ordered.length) {
     return (
       <EmptyState
+        variant={hasActiveFilter ? 'filtered' : 'empty'}
         title="No matching reports"
         description={
           hasActiveFilter
@@ -205,7 +433,7 @@ function ReportQueueBody({
   }
 
   return (
-    <div className="police-grid">
+    <div className="police-grid items-start">
       <div className="space-y-3">
         {focusMissing && hasActiveFilter && (
           <div
@@ -220,6 +448,27 @@ function ReportQueueBody({
               onClick={onClearFilters}
             >
               Show all reports
+            </Button>
+          </div>
+        )}
+
+        {orderPaused && (
+          <div
+            role="status"
+            className="cv-inset flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+          >
+            <span className="text-muted-foreground">
+              Order paused during review so cards stay in place.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="gap-1.5"
+              onClick={() => setOrderState({ key: filterKey, ids: freshIds })}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              Re-sort pending first
             </Button>
           </div>
         )}
@@ -241,8 +490,10 @@ function ReportQueueBody({
                 data-focused={isFocused ? 'true' : undefined}
                 tabIndex={isFocused ? -1 : undefined}
                 className={`space-y-2 rounded-xl border bg-card p-4 transition ${
-                  isSos ? 'border-l-4 border-l-red-600 shadow-sm' : ''
-                } ${isFocused ? 'ring-primary bg-primary/5 ring-2' : ''}`}
+                  isSos ? 'border-l-4 border-l-critical shadow-sm' : ''
+                } ${isPinned && !isFocused ? 'border-primary/50 bg-accent/20' : ''} ${
+                  isFocused ? 'ring-primary bg-primary/5 ring-2' : ''
+                }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -293,8 +544,21 @@ function ReportQueueBody({
                     aria-pressed={isPinned}
                     onClick={() => setSelectedPinId(report.id)}
                   >
-                    <MapPin size={15} aria-hidden />
+                    <MapPin size={15} aria-hidden="true" />
                     {isPinned ? 'Showing pin' : 'Pin on map'}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11 gap-1.5 lg:hidden"
+                    onClick={() => {
+                      setSelectedPinId(report.id);
+                      setMobileDetailOpen(true);
+                    }}
+                  >
+                    <Eye size={15} aria-hidden="true" />
+                    Inspect report
                   </Button>
 
                   {report.status === 'PENDING' && (
@@ -310,7 +574,7 @@ function ReportQueueBody({
                           })
                         }
                       >
-                        <CheckCircle2 size={16} aria-hidden />
+                        <CheckCircle2 size={16} aria-hidden="true" />
                         Verify
                       </Button>
                       <Button
@@ -325,7 +589,7 @@ function ReportQueueBody({
                           })
                         }
                       >
-                        <XCircle size={16} aria-hidden />
+                        <XCircle size={16} aria-hidden="true" />
                         Dismiss
                       </Button>
                     </>
@@ -365,37 +629,49 @@ function ReportQueueBody({
 
       {activeReport && (
         <aside
-          aria-label="Selected report location"
-          className="glass h-fit space-y-3"
+          aria-label="Selected report details"
+          className="glass h-fit space-y-4 lg:sticky lg:top-24"
         >
-          <div>
-            <h2>Report #{activeReport.id} location</h2>
-            <p className="text-muted-foreground text-sm">
-              {activeReport.zone_name ?? 'Outside monitored zones'} ·{' '}
-              {activeReport.lat.toFixed(5)}, {activeReport.lng.toFixed(5)}
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="m-0">Report #{activeReport.id}</h2>
+            <span className="text-xs text-muted-foreground">
+              {activeReport.zone_name ?? 'Outside monitored zones'}
+            </span>
           </div>
-          <div className="police-map">
-            <ErrorBoundary
-              fallback={
-                <p className="text-muted-foreground p-4 text-sm">
-                  Map unavailable. Location: {activeReport.lat.toFixed(5)},{' '}
-                  {activeReport.lng.toFixed(5)}
-                </p>
-              }
-            >
-              <Suspense
-                fallback={
-                  <p className="text-muted-foreground p-4 text-sm">
-                    Loading location map...
-                  </p>
-                }
-              >
-                <ReportPinMap zones={zones} report={activeReport} />
-              </Suspense>
-            </ErrorBoundary>
-          </div>
+
+          <ReportDetailPanel
+            report={activeReport}
+            zones={zones}
+            showMap={!mobileDetailOpen}
+            chooseReview={chooseReview}
+          />
         </aside>
+      )}
+
+      {activeReport && (
+        <Sheet open={mobileDetailOpen} onOpenChange={setMobileDetailOpen}>
+          <SheetContent
+            side="bottom"
+            className="max-h-[88vh] overflow-y-auto rounded-t-3xl p-5"
+          >
+            <SheetHeader className="p-0 pr-10">
+              <SheetTitle>Report #{activeReport.id} details</SheetTitle>
+              <SheetDescription>
+                {activeReport.zone_name ?? 'Outside monitored zones'} ·{' '}
+                {activeReport.lat.toFixed(5)}, {activeReport.lng.toFixed(5)}
+              </SheetDescription>
+            </SheetHeader>
+            <ReportDetailPanel
+              report={activeReport}
+              zones={zones}
+              showMap={mobileDetailOpen}
+              chooseReview={(selection) => {
+                setMobileDetailOpen(false);
+                chooseReview(selection);
+              }}
+            />
+          </SheetContent>
+        </Sheet>
       )}
     </div>
   );
@@ -426,6 +702,8 @@ export function ReportReviewPage() {
     setPage(1);
   }
 
+  const hasFilters = Boolean(kind || status);
+
   return (
     <section className="police-page">
       <header>
@@ -438,36 +716,87 @@ export function ReportReviewPage() {
         </div>
       </header>
 
-      <div className="police-filters">
-        <label>
-          Kind
-          <select
-            value={kind}
-            onChange={(e) => {
-              setKind(e.target.value as ReportKind | '');
-              setPage(1);
-            }}
+      <div className="space-y-3">
+        <div className="police-filters">
+          <label>
+            Kind
+            <select
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value as ReportKind | '');
+                setPage(1);
+              }}
+            >
+              <option value="">All kinds</option>
+              <option value="SOS">SOS</option>
+              <option value="CROWD">Crowd photo</option>
+            </select>
+          </label>
+          <label>
+            Status
+            <select
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value as ReportStatus | '');
+                setPage(1);
+              }}
+            >
+              <option value="">All (pending first)</option>
+              <option value="PENDING">Pending</option>
+              <option value="VERIFIED">Verified</option>
+              <option value="DISMISSED">Dismissed</option>
+            </select>
+          </label>
+        </div>
+
+        {hasFilters && (
+          <div
+            role="region"
+            aria-label="Active filters"
+            className="flex flex-wrap items-center gap-2"
           >
-            <option value="">All kinds</option>
-            <option value="SOS">SOS</option>
-            <option value="CROWD">Crowd photo</option>
-          </select>
-        </label>
-        <label>
-          Status
-          <select
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value as ReportStatus | '');
-              setPage(1);
-            }}
-          >
-            <option value="">All (pending first)</option>
-            <option value="PENDING">Pending</option>
-            <option value="VERIFIED">Verified</option>
-            <option value="DISMISSED">Dismissed</option>
-          </select>
-        </label>
+            {kind && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                aria-label={`Remove kind filter ${KIND_LABELS[kind]}`}
+                onClick={() => {
+                  setKind('');
+                  setPage(1);
+                }}
+              >
+                <span>Kind: {KIND_LABELS[kind]}</span>
+                <X size={13} aria-hidden="true" />
+              </Button>
+            )}
+            {status && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                aria-label={`Remove status filter ${STATUS_LABELS[status]}`}
+                onClick={() => {
+                  setStatus('');
+                  setPage(1);
+                }}
+              >
+                <span>Status: {STATUS_LABELS[status]}</span>
+                <X size={13} aria-hidden="true" />
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="gap-1"
+              onClick={clearFilters}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              Reset filters
+            </Button>
+          </div>
+        )}
       </div>
 
       <SuspenseBoundary>

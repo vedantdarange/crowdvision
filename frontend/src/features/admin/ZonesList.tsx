@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { ZoneState } from '@contract/types';
 import { EmptyState } from '@/components/EmptyState';
+import { TableSkeleton } from '@/components/PageSkeletons';
 import { SuspenseBoundary } from '@/components/SuspenseBoundary';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,6 +21,8 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Table,
   TableBody,
@@ -30,6 +33,8 @@ import {
 } from '@/components/ui/table';
 import { ApiRequestError } from '@/lib/apiClient';
 import { useAdminZones, useDeactivateZone } from './api';
+
+type ZoneStatusFilter = 'all' | 'active' | 'inactive';
 
 interface DeactivateTarget {
   zone: ZoneState;
@@ -46,6 +51,55 @@ function formatThresholds(zone: ZoneState): string {
     return `${zone.warning_count} / ${zone.critical_count} people (${density})`;
   }
   return density;
+}
+
+function ZoneActiveBadge({ active }: { active: boolean }) {
+  return active ? (
+    <span className="bg-safe-bg text-safe border-safe/30 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
+      <CheckCircle2 size={13} aria-hidden />
+      Active
+    </span>
+  ) : (
+    <span className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
+      <XCircle size={13} aria-hidden />
+      Inactive
+    </span>
+  );
+}
+
+function ZoneRowActions({
+  zone,
+  onRequestDeactivate,
+}: {
+  zone: ZoneState;
+  onRequestDeactivate: (target: DeactivateTarget) => void;
+}) {
+  return (
+    <>
+      <Button asChild variant="outline" className="min-h-11 gap-1.5">
+        <Link to={`/admin/zones/${zone.id}/edit`}>
+          <Pencil size={15} aria-hidden />
+          Edit
+        </Link>
+      </Button>
+      {zone.is_active && (
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11 gap-1.5"
+          onClick={(event) =>
+            onRequestDeactivate({
+              zone,
+              trigger: event.currentTarget,
+            })
+          }
+        >
+          <PowerOff size={15} aria-hidden />
+          Deactivate
+        </Button>
+      )}
+    </>
+  );
 }
 
 function DeactivateDialog({
@@ -96,7 +150,8 @@ function DeactivateDialog({
           <Button
             type="button"
             className="min-h-11"
-            disabled={deactivateMutation.isPending}
+            pending={deactivateMutation.isPending}
+            pendingText="Deactivating..."
             onClick={() =>
               deactivateMutation.mutate(zone.id, {
                 onError: (error) => {
@@ -129,6 +184,8 @@ function ZonesTableBody({
   clearConflict: () => void;
 }) {
   const { data: zones } = useAdminZones();
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<ZoneStatusFilter>('all');
 
   if (!zones.length) {
     return (
@@ -145,6 +202,20 @@ function ZonesTableBody({
         }
       />
     );
+  }
+
+  const query = search.trim().toLowerCase();
+  const hasFilters = query !== '' || statusFilter !== 'all';
+  const filteredZones = zones.filter((zone) => {
+    if (statusFilter === 'active' && !zone.is_active) return false;
+    if (statusFilter === 'inactive' && zone.is_active) return false;
+    if (query && !zone.name.toLowerCase().includes(query)) return false;
+    return true;
+  });
+
+  function resetFilters() {
+    setSearch('');
+    setStatusFilter('all');
   }
 
   return (
@@ -182,47 +253,137 @@ function ZonesTableBody({
         </div>
       )}
 
-      <div className="glass queue-table">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Mode</TableHead>
-              <TableHead>Thresholds</TableHead>
-              <TableHead>Area</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Sources</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {zones.map((zone) => (
-              <TableRow key={zone.id}>
-                <TableCell className="font-semibold">
-                  <div className="flex items-center gap-2">
+      <div className="glass space-y-3">
+        <div className="police-filters items-end">
+          <div className="space-y-1.5">
+            <Label htmlFor="zones-search">Search zones</Label>
+            <Input
+              id="zones-search"
+              type="search"
+              placeholder="Search by zone name..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="zones-status-filter">Status</Label>
+            <select
+              id="zones-status-filter"
+              value={statusFilter}
+              onChange={(event) =>
+                setStatusFilter(event.target.value as ZoneStatusFilter)
+              }
+            >
+              <option value="all">All</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-muted-foreground">
+            Showing {filteredZones.length} of {zones.length}{' '}
+            {zones.length === 1 ? 'zone' : 'zones'}
+          </span>
+          {hasFilters && filteredZones.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={resetFilters}
+            >
+              Reset filters
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {!filteredZones.length ? (
+        <EmptyState
+          variant="filtered"
+          title="No matching zones"
+          description="No zones match the current name search or status filter."
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={resetFilters}
+            >
+              Reset filters
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          <div className="glass queue-table">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Mode</TableHead>
+                  <TableHead>Thresholds</TableHead>
+                  <TableHead>Area</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Sources</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredZones.map((zone) => (
+                  <TableRow key={zone.id}>
+                    <TableCell className="font-semibold">
+                      <div className="flex items-center gap-2">
+                        <MapPin size={15} aria-hidden />
+                        <span>{zone.name}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      {zone.mode === 'COUNT' ? 'Count' : 'Density'}
+                    </TableCell>
+                    <TableCell>{formatThresholds(zone)}</TableCell>
+                    <TableCell>{zone.area_m2.toFixed(1)} m²</TableCell>
+                    <TableCell>
+                      <ZoneActiveBadge active={zone.is_active} />
+                    </TableCell>
+                    <TableCell>
+                      <Link
+                        to={`/admin/sources?zone_id=${zone.id}`}
+                        className="inline-flex min-h-11 items-center underline"
+                      >
+                        {zone.sources.length}{' '}
+                        {zone.sources.length === 1 ? 'source' : 'sources'}
+                      </Link>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="police-actions justify-end">
+                        <ZoneRowActions
+                          zone={zone}
+                          onRequestDeactivate={onRequestDeactivate}
+                        />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          <div className="glass queue-cards">
+            {filteredZones.map((zone) => (
+              <article key={zone.id} className="alert-card">
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                  <strong className="inline-flex items-center gap-1.5">
                     <MapPin size={15} aria-hidden />
-                    <span>{zone.name}</span>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  {zone.mode === 'COUNT' ? 'Count' : 'Density'}
-                </TableCell>
-                <TableCell>{formatThresholds(zone)}</TableCell>
-                <TableCell>{zone.area_m2.toFixed(1)} m²</TableCell>
-                <TableCell>
-                  {zone.is_active ? (
-                    <span className="bg-safe-bg text-safe border-safe/30 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
-                      <CheckCircle2 size={13} aria-hidden />
-                      Active
-                    </span>
-                  ) : (
-                    <span className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
-                      <XCircle size={13} aria-hidden />
-                      Inactive
-                    </span>
-                  )}
-                </TableCell>
-                <TableCell>
+                    {zone.name}
+                  </strong>
+                  <ZoneActiveBadge active={zone.is_active} />
+                </div>
+                <p className="w-full text-sm">
+                  {zone.mode === 'COUNT' ? 'Count' : 'Density'} ·{' '}
+                  {formatThresholds(zone)} · {zone.area_m2.toFixed(1)} m²
+                </p>
+                <div className="police-actions w-full justify-between">
                   <Link
                     to={`/admin/sources?zone_id=${zone.id}`}
                     className="inline-flex min-h-11 items-center underline"
@@ -230,103 +391,18 @@ function ZonesTableBody({
                     {zone.sources.length}{' '}
                     {zone.sources.length === 1 ? 'source' : 'sources'}
                   </Link>
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="police-actions justify-end">
-                    <Button
-                      asChild
-                      variant="outline"
-                      className="min-h-11 gap-1.5"
-                    >
-                      <Link to={`/admin/zones/${zone.id}/edit`}>
-                        <Pencil size={15} aria-hidden />
-                        Edit
-                      </Link>
-                    </Button>
-                    {zone.is_active && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="min-h-11 gap-1.5"
-                        onClick={(event) =>
-                          onRequestDeactivate({
-                            zone,
-                            trigger: event.currentTarget,
-                          })
-                        }
-                      >
-                        <PowerOff size={15} aria-hidden />
-                        Deactivate
-                      </Button>
-                    )}
+                  <div className="police-actions">
+                    <ZoneRowActions
+                      zone={zone}
+                      onRequestDeactivate={onRequestDeactivate}
+                    />
                   </div>
-                </TableCell>
-              </TableRow>
+                </div>
+              </article>
             ))}
-          </TableBody>
-        </Table>
-      </div>
-
-      <div className="glass queue-cards">
-        {zones.map((zone) => (
-          <article key={zone.id} className="alert-card">
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <strong className="inline-flex items-center gap-1.5">
-                <MapPin size={15} aria-hidden />
-                {zone.name}
-              </strong>
-              {zone.is_active ? (
-                <span className="bg-safe-bg text-safe border-safe/30 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
-                  <CheckCircle2 size={13} aria-hidden />
-                  Active
-                </span>
-              ) : (
-                <span className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold">
-                  <XCircle size={13} aria-hidden />
-                  Inactive
-                </span>
-              )}
-            </div>
-            <p className="w-full text-sm">
-              {zone.mode === 'COUNT' ? 'Count' : 'Density'} ·{' '}
-              {formatThresholds(zone)} · {zone.area_m2.toFixed(1)} m²
-            </p>
-            <div className="police-actions w-full justify-between">
-              <Link
-                to={`/admin/sources?zone_id=${zone.id}`}
-                className="inline-flex min-h-11 items-center underline"
-              >
-                {zone.sources.length}{' '}
-                {zone.sources.length === 1 ? 'source' : 'sources'}
-              </Link>
-              <div className="police-actions">
-                <Button asChild variant="outline" className="min-h-11 gap-1.5">
-                  <Link to={`/admin/zones/${zone.id}/edit`}>
-                    <Pencil size={15} aria-hidden />
-                    Edit
-                  </Link>
-                </Button>
-                {zone.is_active && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="min-h-11 gap-1.5"
-                    onClick={(event) =>
-                      onRequestDeactivate({
-                        zone,
-                        trigger: event.currentTarget,
-                      })
-                    }
-                  >
-                    <PowerOff size={15} aria-hidden />
-                    Deactivate
-                  </Button>
-                )}
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -337,9 +413,10 @@ export function AdminZonesPage() {
   const [conflictZone, setConflictZone] = useState<ZoneState | null>(null);
 
   return (
-    <section className="police-page">
+    <section className="police-page min-w-0">
       <header>
         <div>
+          <p className="eyebrow">Workspace management</p>
           <h1>Zones</h1>
           <p className="text-muted-foreground text-sm">
             Draw venue zone polygons, configure Fruin density/count limits, and
@@ -354,7 +431,7 @@ export function AdminZonesPage() {
         </Button>
       </header>
 
-      <SuspenseBoundary>
+      <SuspenseBoundary fallback={<TableSkeleton />}>
         <ZonesTableBody
           onRequestDeactivate={setDeactivateTarget}
           conflictZone={conflictZone}

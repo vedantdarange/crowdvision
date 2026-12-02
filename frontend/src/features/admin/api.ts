@@ -4,7 +4,6 @@ import {
   useSuspenseQuery,
   type QueryClient,
 } from '@tanstack/react-query';
-import { toast } from 'sonner';
 import type {
   ApiOne,
   MetricMode,
@@ -15,6 +14,11 @@ import type {
 } from '@contract/types';
 import { apiClient, ApiRequestError } from '@/lib/apiClient';
 import { queryKeys as k } from '@/lib/queryKeys';
+import {
+  rejectPendingToast,
+  resolvePendingToast,
+  startPendingToast,
+} from '@/lib/toast';
 
 const ADMIN_ZONES_KEY = ['zones', 'list', 'all'] as const;
 
@@ -118,16 +122,20 @@ export function useDeactivateZone() {
       await apiClient<void>(`/zones/${zoneId}`, { method: 'DELETE' });
       return zoneId;
     },
-    onSuccess: (zoneId) => {
+    onMutate: () => ({
+      toastId: startPendingToast('Deactivating zone...'),
+    }),
+    onSuccess: (zoneId, _vars, context) => {
       invalidateZoneCaches(client, zoneId);
-      toast.success('Zone deactivated.');
+      resolvePendingToast(context?.toastId, 'Zone deactivated.');
     },
-    onError: (error) => {
+    onError: (error, _vars, context) => {
       if (error instanceof ApiRequestError && error.status === 409) {
-        toast.error('Resolve its alert first.');
+        rejectPendingToast(context?.toastId, 'Resolve its alert first.');
         return;
       }
-      toast.error(
+      rejectPendingToast(
+        context?.toastId,
         error instanceof Error ? error.message : 'Could not deactivate zone.',
       );
     },
@@ -156,9 +164,18 @@ export function useCreateAdminSource() {
           body: input,
         })
       ).data,
-    onSuccess: (created) => {
+    onMutate: () => ({
+      toastId: startPendingToast('Adding source...'),
+    }),
+    onSuccess: (created, _vars, context) => {
       invalidateZoneCaches(client, created.zone_id);
-      toast.success(`Source "${created.name}" added.`);
+      resolvePendingToast(context?.toastId, `Source "${created.name}" added.`);
+    },
+    onError: (error, _vars, context) => {
+      rejectPendingToast(
+        context?.toastId,
+        error instanceof Error ? error.message : 'Could not add source.',
+      );
     },
   });
 }
@@ -173,9 +190,21 @@ export function useUpdateAdminSource() {
           body,
         })
       ).data,
-    onSuccess: (updated) => {
+    onMutate: () => ({
+      toastId: startPendingToast('Updating source...'),
+    }),
+    onSuccess: (updated, _vars, context) => {
       invalidateZoneCaches(client, updated.zone_id);
-      toast.success(`Source "${updated.name}" updated.`);
+      resolvePendingToast(
+        context?.toastId,
+        `Source "${updated.name}" updated.`,
+      );
+    },
+    onError: (error, _vars, context) => {
+      rejectPendingToast(
+        context?.toastId,
+        error instanceof Error ? error.message : 'Could not update source.',
+      );
     },
   });
 }
@@ -187,12 +216,16 @@ export function useDisableAdminSource() {
       await apiClient<void>(`/sources/${id}`, { method: 'DELETE' });
       return id;
     },
-    onSuccess: () => {
+    onMutate: () => ({
+      toastId: startPendingToast('Disabling source...'),
+    }),
+    onSuccess: (_id, _vars, context) => {
       invalidateZoneCaches(client);
-      toast.success('Source disabled.');
+      resolvePendingToast(context?.toastId, 'Source disabled.');
     },
-    onError: (error) => {
-      toast.error(
+    onError: (error, _vars, context) => {
+      rejectPendingToast(
+        context?.toastId,
         error instanceof Error ? error.message : 'Could not disable source.',
       );
     },

@@ -1,8 +1,18 @@
 import { formatDensity } from '@/lib/format';
-export function DensityValue({ value }: { value: number | null }) {
+import { cn } from '@/lib/utils';
+
+export function DensityValue({
+  value,
+  className,
+  unitClassName,
+}: {
+  value: number | null;
+  className?: string;
+  unitClassName?: string;
+}) {
   return (
     <span
-      className="tabular-nums"
+      className={cn('tabular-nums', className)}
       aria-label={
         value === null
           ? 'Density unavailable'
@@ -11,7 +21,14 @@ export function DensityValue({ value }: { value: number | null }) {
     >
       {formatDensity(value)}
       {value !== null && (
-        <span className="ml-1 text-sm text-muted-foreground">people/m²</span>
+        <span
+          className={cn(
+            'ml-1 text-sm font-normal text-muted-foreground',
+            unitClassName,
+          )}
+        >
+          people/m²
+        </span>
       )}
     </span>
   );
